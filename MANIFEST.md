@@ -58,7 +58,7 @@ cannot be generated or installed, so they are inside the definition.
 
 ---
 
-## Resolved list — 2026-11-23
+## Resolved list — 2026-12-01
 
 Left column is the path **in this repository**. `MorkeShared/` is published flat;
 in the Morke tree it lives at `MorkeKit/Sources/MorkeShared/`. The macOS
@@ -75,8 +75,8 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 
 | Published path | SHA-256 | Lines |
 |---|---|---|
-| `MorkeTunnel/PacketTunnelProvider.swift` | `b00b958f…c42931` | 605 |
-| `MorkeTunnel/SingBoxTunnel.swift` | `03b383a8…bb5b75` | 323 |
+| `MorkeTunnel/PacketTunnelProvider.swift` | `a19886fd…e34500` | 606 |
+| `MorkeTunnel/SingBoxTunnel.swift` | `ca32c64d…481008` | 324 |
 | `MorkeTunnel/TunnelAnalytics.swift` | `707b5ce5…a1f28e` | 396 |
 | `MorkeTunnel/ExtensionPlatformInterface.m` | `290b66ac…1520db` | 751 |
 | `MorkeTunnel/ExtensionPlatformInterface.h` | `8b747882…9af9fb` | 61 |
@@ -97,7 +97,7 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 | `MorkeShared/TunnelExtensionConstants.swift` | `46fa2095…cdcd02` | 66 |
 | `MorkeShared/VPNSurfaceState.swift` | `129e9210…9512b7` | 237 |
 
-**21 files, 6 288 lines.**
+**21 files, 6 290 lines.**
 
 **Which extension compiles what.** The iOS extension compiles every source file in
 `MorkeTunnel/`. The macOS system extension compiles `PacketTunnelProvider.swift`,
@@ -151,6 +151,15 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 > carries no licence notice of its own: it is published exactly as it shipped, and
 > [COPYING-SCOPE.md](COPYING-SCOPE.md) places every file in this repository under GPL-3.0-or-later. So
 > the notices are still 680 lines and the code without them is 6 288 − 680 = **5 608** lines.
+>
+> **Re-measured 2026-12-01 (27.1.0 (6), sing-box `v1.14.6`): 21 files, 6 290 lines.** That is 6 288 plus 2:
+> `PacketTunnelProvider.swift` and `SingBoxTunnel.swift` grew by one line each, comments naming the
+> `v1.14.6` engine (P107b). No notice changed, so the code without them is 6 290 − 680 = **5 610** lines.
+> In block B, `PrivacyInfo.xcprivacy` grew from 95 to 101 lines, its comments re-measured for the same
+> engine (P107b); its declarations did not change. Every other row of A and B, and the three
+> `singbox-fork/` digests of D (re-derived by P107), match the tree digest for digest; the export set is
+> exactly the 26 rows of A and B. The safety sweep below, run on the three changed files, finds only what
+> it found before.
 
 **One system framework joined the extension's links, and the rule adds no file
 for it.** `PacketTunnelProvider.swift` now imports Apple's `WidgetKit`, so that a
@@ -169,7 +178,7 @@ still links `MorkeShared` and `Libbox.xcframework` and nothing else of ours.
 |---|---|---|
 | `MorkeTunnel/Info.plist` | `c63f1779…35fa02` | 31 |
 | `MorkeTunnel/MorkeTunnel.entitlements` | `9f4f660b…28e1ec` | 18 |
-| `MorkeTunnel/PrivacyInfo.xcprivacy` | `232448fd…7d4f91` | 95 |
+| `MorkeTunnel/PrivacyInfo.xcprivacy` | `b2855ee9…f8aeb7` | 101 |
 | `MorkeTunnel/MorkeTunnel-macOS.entitlements` | `b523c86f…560ac3` | 31 |
 | `macOS/MorkeTunnel-macOS-Info.plist` | `546d442b…614215` | 57 |
 
@@ -234,13 +243,14 @@ shasum -a 256 LICENSE
 Source is our modified tree — not upstream's tag. The patch is that
 modification, expressed against the upstream commit so it can be reviewed in one
 sitting rather than as a re-published 8 MB tree, and applying it to
-`c005f35300ce76427dc285481ec5695f5b179cd2` (tag `v1.14.4`) reproduces our engine
-source exactly (re-derived 2026-11-14; the `v1.14.1` base it replaces was
+`a713aee3058f97f3facc98e85244a3e73c82dca1` (tag `v1.14.6`) reproduces our engine
+source exactly (re-derived 2026-12-01; the bases it replaces were `v1.14.4`,
+`c005f35300ce76427dc285481ec5695f5b179cd2`, and `v1.14.1`,
 `1ac1a339cb1223e9c70eae14c44411c75033c02d`).
 
 | File | SHA-256 |
 |---|---|
-| `singbox-fork/0001-morke-trim.patch` | `ded97a1e8e4195e330ff71c0140367d26a9369ce31861cb03758644b98c76486` |
+| `singbox-fork/0001-morke-trim.patch` | `e94e8ba87f3cee849f011ff19c22c72d2ba7f07eeedfe15749f33be5f70fbc4b` |
 | `singbox-fork/libbox-digest.py` | `7b14008f591df315c857adf3f2a55718ea679d96a1c016059d47e74f602167ff` |
 | `singbox-fork/licences.py` | `af75330f38dfd05dcd0f98a69defb1297ccff391168834319a395e3003421f8c` |
 
@@ -252,7 +262,7 @@ only, makes no network call and writes nothing.
 | Not published | Why |
 |---|---|
 | `Morke.xcodeproj/` | configures targets outside the perimeter; the two covered targets' settings are reproduced verbatim in BUILD.md § 3 and § 4 instead |
-| `Frameworks/Libbox.xcframework` | a build product, not source. Rebuild it from commit `c005f353…` (tag `v1.14.4`) **plus `singbox-fork/0001-morke-trim.patch`** by BUILD.md § 2, and check it against the digests in § 2.3 |
+| `Frameworks/Libbox.xcframework` | a build product, not source. Rebuild it from commit `a713aee3…` (tag `v1.14.6`) **plus `singbox-fork/0001-morke-trim.patch`** by BUILD.md § 2, and check it against the digests in § 2.3 |
 | `MorkeKit/Sources/{MorkeFeatures,MorkeServices,MorkeModels,MorkeDesignSystem,PlatformKit}` | linked by the app, never by the extension |
 | `MorkeTunnelTests/`, every other test target | not compiled into the extension |
 | `Config/Debug.xcconfig`, `Config/Release.xcconfig` | the app's configuration, and gitignored locally |

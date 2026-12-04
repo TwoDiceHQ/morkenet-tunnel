@@ -34,7 +34,7 @@ private let singBoxErrorDomain = "SingBoxTunnel"
 private let log = Logger(subsystem: MorkeLog.subsystem, category: "tunnel")
 
 // Minimal sing-box engine wrapper for the Network Extension target.
-// Vendored engine: sing-box v1.14.4, modified — see Docs/reference/singbox-integration.md and Frameworks/LIBBOX_VERSION.
+// Vendored engine: sing-box v1.14.6, modified — see Docs/reference/singbox-integration.md and Frameworks/LIBBOX_VERSION.
 // Owns the LibboxCommandServer lifecycle: setup → start → stop — and, on iOS, after a start that threw,
 // discardFailedStart → start ONCE more (T-ROUTE-8).
 //
@@ -313,7 +313,8 @@ final class SingBoxTunnel: @unchecked Sendable {
         lock.lock(); let server = commandServer; lock.unlock()
         server?.wake()
     }
-    // libbox 1.14.4: on iOS `pause()` sets the engine's device pause and `wake()` no longer ends it
+    // libbox since 1.14.4, unchanged in 1.14.6 (code-read 2026-12-01, device run owed): on iOS
+    // `pause()` sets the engine's device pause and `wake()` does not end it
     // (experimental/libbox/command_server.go — upstream's own client ends it from the screen state,
     // ScreenStateObserver → `wakeNow`). This ends it unconditionally. Same locking as above.
     func wakeNow() {

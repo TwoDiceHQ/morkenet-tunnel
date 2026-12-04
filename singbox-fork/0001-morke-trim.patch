@@ -1,12 +1,12 @@
 diff --git a/cmd/internal/build_libbox/main.go b/cmd/internal/build_libbox/main.go
-index 5b2d9e2..b56f7ba 100644
+index 5b2d9e2..2e29e7a 100644
 --- a/cmd/internal/build_libbox/main.go
 +++ b/cmd/internal/build_libbox/main.go
 @@ -1,3 +1,18 @@
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4 (first made on v1.14.1 on 2026-09-23, re-derived on v1.14.4 on
-+// 2026-11-14):
++// Changes from sing-box v1.14.6 (first made on v1.14.1 on 2026-09-23, re-derived on v1.14.4 on
++// 2026-11-14 and on v1.14.6 on 2026-12-01):
 +//   - buildApple: the Apple bind target drops `tvos` and `tvossimulator`.
 +//   - sharedTags: `with_quic`, `with_wireguard`, `with_naive_outbound`, `with_clash_api`,
 +//     `with_usbip`, `with_openvpn`, `with_openconnect`, `with_tailscale` and the `ts_omit_*` tags
@@ -26,7 +26,7 @@ index 5b2d9e2..b56f7ba 100644
  )
  
 +// ForkVersion is stamped into constant.Version. Bump the suffix when the fork changes.
-+const ForkVersion = "1.14.4-morke.1"
++const ForkVersion = "1.14.6-morke.1"
 +
  var (
  	debugEnabled bool
@@ -90,15 +90,16 @@ index 5b2d9e2..b56f7ba 100644
  
  	args := []string{
 diff --git a/daemon/started_service_tailscale_ssh.go b/daemon/started_service_tailscale_ssh.go
-index bc8b372..3cb2924 100644
+index bc8b372..9c4ee55 100644
 --- a/daemon/started_service_tailscale_ssh.go
 +++ b/daemon/started_service_tailscale_ssh.go
-@@ -1,3 +1,18 @@
+@@ -1,3 +1,19 @@
 +//go:build with_tailscale
 +
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4 (first made on v1.14.1): this file now builds only with
++// Changes from sing-box v1.14.6 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14 and to
++// v1.14.6 on 2026-12-01): this file now builds only with
 +// `with_tailscale`, and started_service_tailscale_ssh_stub.go answers the same gRPC method
 +// otherwise — the pattern upstream already uses for USB/IP (started_service_usbip.go /
 +// started_service_usbip_stub.go). StartTailscaleSSHSession opens an SSH session to a Tailscale peer
@@ -114,7 +115,7 @@ index bc8b372..3cb2924 100644
  import (
 diff --git a/daemon/started_service_tailscale_ssh_stub.go b/daemon/started_service_tailscale_ssh_stub.go
 new file mode 100644
-index 0000000..5097b83
+index 0000000..b4da6cb
 --- /dev/null
 +++ b/daemon/started_service_tailscale_ssh_stub.go
 @@ -0,0 +1,25 @@
@@ -122,7 +123,7 @@ index 0000000..5097b83
 +
 +// Added on 2026-09-23 by Two Dice Ltd for the Morke VPN client — part of the same modification of
 +// sing-box recorded in started_service_tailscale_ssh.go (made on v1.14.1, carried to v1.14.4 on
-+// 2026-11-14).
++// 2026-11-14 and to v1.14.6 on 2026-12-01).
 +//
 +// Copyright (C) 2026 Two Dice Ltd
 +//
@@ -144,21 +145,22 @@ index 0000000..5097b83
 +	return status.Error(codes.Unimplemented, "Tailscale SSH is not included in this build, rebuild with -tags with_tailscale")
 +}
 diff --git a/experimental/libbox/bridge_service_darwin.go b/experimental/libbox/bridge_service_darwin.go
-index 3a9db58..29a2b5c 100644
+index 3a9db58..87e4361 100644
 --- a/experimental/libbox/bridge_service_darwin.go
 +++ b/experimental/libbox/bridge_service_darwin.go
-@@ -1,5 +1,16 @@
+@@ -1,5 +1,17 @@
 -//go:build darwin
 +//go:build ignore
  
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4: the file is excluded from every build (`ignore`; upstream builds
++// Changes from sing-box v1.14.6: the file is excluded from every build (`ignore`; upstream builds
 +// it on `darwin`, which covers iOS and macOS). NewBridgeService wraps protocol/bridge, a privileged
 +// L3 forwarder that upstream supports on iOS only when jailbroken; it is called only by a host app,
 +// and the Morke tunnel (the iOS Network Extension and the macOS system extension alike) never calls
 +// it, so on both Apple platforms it now resolves to bridge_stub.go. iOS was excluded on 2026-09-23
 +// (v1.14.1), macOS on 2026-11-14 (v1.14.4).
++// Carried unchanged to v1.14.6 on 2026-12-01.
 +//
 +// This file is part of a modified copy of sing-box and remains under the GNU General Public
 +// License version 3 or (at your option) any later version.
@@ -166,18 +168,18 @@ index 3a9db58..29a2b5c 100644
  
  import (
 diff --git a/experimental/libbox/bridge_stub.go b/experimental/libbox/bridge_stub.go
-index e053b92..e96f380 100644
+index e053b92..af6085f 100644
 --- a/experimental/libbox/bridge_stub.go
 +++ b/experimental/libbox/bridge_stub.go
 @@ -1,5 +1,13 @@
 -//go:build !linux && !darwin
 +//go:build !linux
  
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4: the build constraint also covers iOS (2026-09-23) and macOS
++// Changes from sing-box v1.14.6: the build constraint also covers iOS (2026-09-23) and macOS
 +// (2026-11-14) — the exact complement of bridge_service_linux.go's `linux`, now that
-+// bridge_service_darwin.go builds nowhere.
++// bridge_service_darwin.go builds nowhere. Carried unchanged to v1.14.6 on 2026-12-01.
 +//
 +// This file is part of a modified copy of sing-box and remains under the GNU General Public
 +// License version 3 or (at your option) any later version.
@@ -185,15 +187,17 @@ index e053b92..e96f380 100644
  
  import E "github.com/sagernet/sing/common/exceptions"
 diff --git a/experimental/libbox/log.go b/experimental/libbox/log.go
-index 992cf8f..43aef5b 100644
+index 992cf8f..95fa2c9 100644
 --- a/experimental/libbox/log.go
 +++ b/experimental/libbox/log.go
-@@ -1,5 +1,20 @@
+@@ -1,5 +1,22 @@
  //go:build darwin || linux || windows
  
-+// Modified on 2026-09-23, 2026-10-04 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-10-04, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN
++// client.
 +//
-+// Changes from sing-box v1.14.4 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14):
++// Changes from sing-box v1.14.6 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14 and to
++// v1.14.6 on 2026-12-01):
 +//   - CreateZipArchive no longer encrypts (2026-09-23). v1.14 added an `encrypt` mode that seals a
 +//     report archive to SagerNet's own age recipient, which links filippo.io/age and
 +//     filippo.io/hpke. CreateZipArchive is called only by a host app exporting reports to upstream;
@@ -209,7 +213,7 @@ index 992cf8f..43aef5b 100644
  package libbox
  
  import (
-@@ -12,7 +27,7 @@ import (
+@@ -12,7 +29,7 @@ import (
  	"runtime/debug"
  	"time"
  
@@ -218,7 +222,7 @@ index 992cf8f..43aef5b 100644
  )
  
  type crashReportMetadata struct {
-@@ -62,9 +77,13 @@ func configSnapshotPath() string {
+@@ -62,9 +79,13 @@ func configSnapshotPath() string {
  }
  
  func saveConfigSnapshot(configContent string) {
@@ -235,7 +239,7 @@ index 992cf8f..43aef5b 100644
  }
  
  func redirectStderr(path string) error {
-@@ -96,6 +115,9 @@ func redirectStderr(path string) error {
+@@ -96,6 +117,9 @@ func redirectStderr(path string) error {
  }
  
  func CreateZipArchive(sourcePath string, destinationPath string, encrypt bool) error {
@@ -245,7 +249,7 @@ index 992cf8f..43aef5b 100644
  	sourceInfo, err := os.Stat(sourcePath)
  	if err != nil {
  		return err
-@@ -114,19 +136,6 @@ func CreateZipArchive(sourcePath string, destinationPath string, encrypt bool) e
+@@ -114,19 +138,6 @@ func CreateZipArchive(sourcePath string, destinationPath string, encrypt bool) e
  
  	var archiveWriter io.Writer = destinationFile
  	var encryptedWriter io.WriteCloser
@@ -266,16 +270,16 @@ index 992cf8f..43aef5b 100644
  	zipWriter := zip.NewWriter(archiveWriter)
  
 diff --git a/experimental/libbox/native_shell_session.go b/experimental/libbox/native_shell_session.go
-index d9bd5d2..b1cd873 100644
+index d9bd5d2..9b65bd8 100644
 --- a/experimental/libbox/native_shell_session.go
 +++ b/experimental/libbox/native_shell_session.go
-@@ -1,5 +1,18 @@
+@@ -1,5 +1,19 @@
 -//go:build linux || android || darwin || ios
 +//go:build linux || android
  
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4: the build constraint excludes both Apple platforms. Upstream
++// Changes from sing-box v1.14.6: the build constraint excludes both Apple platforms. Upstream
 +// builds this file on `linux || android || darwin || ios`, which links protocol/tailscale/tailssh —
 +// and through it the Tailscale client, its SSH server and wireguard-go — into every Apple build
 +// whatever the `with_tailscale` tag says. OpenNativeShellSession / OpenNativePipeSession are called
@@ -283,6 +287,7 @@ index d9bd5d2..b1cd873 100644
 +// macOS system extension alike) never calls them, so on both they now resolve to
 +// native_shell_session_stub.go. iOS was excluded on 2026-09-23 (v1.14.1), macOS on 2026-11-14
 +// (v1.14.4).
++// Carried unchanged to v1.14.6 on 2026-12-01.
 +//
 +// This file is part of a modified copy of sing-box and remains under the GNU General Public
 +// License version 3 or (at your option) any later version.
@@ -290,18 +295,18 @@ index d9bd5d2..b1cd873 100644
  
  import (
 diff --git a/experimental/libbox/native_shell_session_stub.go b/experimental/libbox/native_shell_session_stub.go
-index 8544efa..44ea427 100644
+index 8544efa..922b02b 100644
 --- a/experimental/libbox/native_shell_session_stub.go
 +++ b/experimental/libbox/native_shell_session_stub.go
 @@ -1,5 +1,13 @@
 -//go:build !linux && !android && !darwin && !ios
 +//go:build !linux && !android
  
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4: the build constraint is the exact complement of
++// Changes from sing-box v1.14.6: the build constraint is the exact complement of
 +// native_shell_session.go's, so iOS (since 2026-09-23) and macOS (since 2026-11-14) build this stub
-+// (see that file).
++// (see that file). Carried unchanged to v1.14.6 on 2026-12-01.
 +//
 +// This file is part of a modified copy of sing-box and remains under the GNU General Public
 +// License version 3 or (at your option) any later version.
@@ -309,15 +314,16 @@ index 8544efa..44ea427 100644
  
  import (
 diff --git a/experimental/libbox/oom_report.go b/experimental/libbox/oom_report.go
-index d7bfcf5..bd76ee9 100644
+index d7bfcf5..640fab3 100644
 --- a/experimental/libbox/oom_report.go
 +++ b/experimental/libbox/oom_report.go
-@@ -1,5 +1,18 @@
+@@ -1,5 +1,19 @@
  //go:build darwin || linux || windows
  
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14):
++// Changes from sing-box v1.14.6 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14 and to
++// v1.14.6 on 2026-12-01):
 +// OOMRecorderOptions no longer writes a log file or a
 +// `connections.json` into an OOM report. v1.14 added both to every pressure / reset snapshot: the
 +// saved log and a list of every open and recently closed connection with its source, destination
@@ -331,7 +337,7 @@ index d7bfcf5..bd76ee9 100644
  package libbox
  
  import (
-@@ -59,9 +72,6 @@ func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.Recorde
+@@ -59,9 +73,6 @@ func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.Recorde
  			return metadata
  		},
  		OwnerCallback: chownReport,
@@ -341,7 +347,7 @@ index d7bfcf5..bd76ee9 100644
  		SnapshotCallback: func(directory string, prefix string) {
  			for _, name := range oomReportProfiles {
  				writeOOMProfile(filepath.Join(directory, prefix+"."+name+".pb"), name)
-@@ -72,10 +82,6 @@ func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.Recorde
+@@ -72,10 +83,6 @@ func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.Recorde
  				chownReport(runtimeInfoPath)
  			}
  			copyConfigSnapshot(directory)
@@ -353,13 +359,14 @@ index d7bfcf5..bd76ee9 100644
  	}
  }
 diff --git a/include/registry.go b/include/registry.go
-index 9bb9220..650ac2c 100644
+index 9bb9220..4d86afd 100644
 --- a/include/registry.go
 +++ b/include/registry.go
-@@ -1,48 +1,37 @@
-+// Modified on 2026-09-23 and 2026-11-14 by Two Dice Ltd for the Morke VPN client.
+@@ -1,48 +1,38 @@
++// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14):
++// Changes from sing-box v1.14.6 (first made on v1.14.1; carried to v1.14.4 on 2026-11-14 and to
++// v1.14.6 on 2026-12-01):
 +//   - InboundRegistry: only `tun` is registered.
 +//   - OutboundRegistry: only `direct`, `block` and `vless` are registered.
 +//   - ServiceRegistry: `api` and `ssm-api` are no longer registered.
@@ -417,7 +424,7 @@ index 9bb9220..650ac2c 100644
  )
  
  func Context(ctx context.Context) context.Context {
-@@ -52,27 +41,16 @@ func Context(ctx context.Context) context.Context {
+@@ -52,27 +42,16 @@ func Context(ctx context.Context) context.Context {
  func InboundRegistry() *inbound.Registry {
  	registry := inbound.NewRegistry()
  
@@ -451,7 +458,7 @@ index 9bb9220..650ac2c 100644
  
  	return registry
  }
-@@ -80,29 +58,19 @@ func InboundRegistry() *inbound.Registry {
+@@ -80,29 +59,19 @@ func InboundRegistry() *inbound.Registry {
  func OutboundRegistry() *outbound.Registry {
  	registry := outbound.NewRegistry()
  
@@ -489,7 +496,7 @@ index 9bb9220..650ac2c 100644
  
  	return registry
  }
-@@ -143,9 +111,13 @@ func DNSTransportRegistry() *dns.TransportRegistry {
+@@ -143,9 +112,13 @@ func DNSTransportRegistry() *dns.TransportRegistry {
  func ServiceRegistry() *service.Registry {
  	registry := service.NewRegistry()
  
@@ -505,7 +512,7 @@ index 9bb9220..650ac2c 100644
  
  	registerQUICServices(registry)
  	registerDERPService(registry)
-@@ -162,22 +134,8 @@ func CertificateProviderRegistry() *certificate.Registry {
+@@ -162,22 +135,8 @@ func CertificateProviderRegistry() *certificate.Registry {
  
  	registerACMECertificateProvider(registry)
  	registerTailscaleCertificateProvider(registry)
@@ -531,13 +538,14 @@ index 9bb9220..650ac2c 100644
 -	})
 -}
 diff --git a/service/powerreport/device_darwin.m b/service/powerreport/device_darwin.m
-index 4a8d5ef..e3fcbd8 100644
+index 4a8d5ef..6535324 100644
 --- a/service/powerreport/device_darwin.m
 +++ b/service/powerreport/device_darwin.m
-@@ -1,3 +1,16 @@
-+// Modified on 2026-11-14 by Two Dice Ltd for the Morke VPN client.
+@@ -1,3 +1,17 @@
++// Modified on 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
 +//
-+// Changes from sing-box v1.14.4: the load-time constructor boxPowerInitBatteryMonitoring is removed.
++// Changes from sing-box v1.14.6 (made on v1.14.4, carried unchanged to v1.14.6 on 2026-12-01): the
++// load-time constructor boxPowerInitBatteryMonitoring is removed.
 +// On iOS it ran at image load, whatever the host's powerReportEnabled says, and dispatched to the
 +// main queue to set UIDevice.currentDevice.batteryMonitoringEnabled = YES for the life of the
 +// process. The battery state is read only by boxPowerSource, which only the power-report recorder
@@ -551,7 +559,7 @@ index 4a8d5ef..e3fcbd8 100644
  #import <Foundation/Foundation.h>
  #import <TargetConditionals.h>
  
-@@ -26,14 +39,6 @@ int boxPowerThermalState(void) {
+@@ -26,14 +40,6 @@ int boxPowerThermalState(void) {
  
  #if TARGET_OS_IOS
  

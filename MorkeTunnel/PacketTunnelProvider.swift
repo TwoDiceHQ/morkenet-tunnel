@@ -548,8 +548,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         TunnelDiagnostics.record(.woke)
         singBox?.wake()
         #if os(iOS)
-        // libbox 1.14.4 keeps its device pause past `wake()` on iOS (only), so it is ended here; on
-        // macOS `pause()` never sets it. T-ARCH-43b.
+        // libbox keeps its device pause past `wake()` on iOS (only), since 1.14.4 and unchanged in
+        // 1.14.6 (code-read 2026-12-01, device run owed), so it is ended here; on macOS `pause()`
+        // never sets it. T-ARCH-43b.
         singBox?.wakeNow()
         log.notice("wake: ended the engine's device pause")
         #endif

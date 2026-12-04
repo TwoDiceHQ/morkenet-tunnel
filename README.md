@@ -14,13 +14,13 @@ GPL-3.0-or-later. Shipping that, in either application, is **conveying**, and GP
 terms to anyone who comes into possession of a copy. § 6 then requires us to
 offer the source. This is that offer, discharged by publication.
 
-**Pinned engine: sing-box `v1.14.4`, modified.** We do not ship upstream's build.
+**Pinned engine: sing-box `v1.14.6`, modified.** We do not ship upstream's build.
 The engine is trimmed to the protocols this client can actually reach, and the
-modification is published here as a 568-line patch over eleven files against
-upstream commit `c005f35300ce76427dc285481ec5695f5b179cd2` — see
+modification is published here as a 576-line patch over eleven files against
+upstream commit `a713aee3058f97f3facc98e85244a3e73c82dca1` — see
 [`singbox-fork/`](singbox-fork/) and [BUILD.md § 1](BUILD.md). GPLv3 § 5(a)
 requires us to say that the work is modified and to date it; those dates are
-**2026-09-23**, **2026-10-04** and **2026-11-14**, and every file the patch touches carries the
+**2026-09-23**, **2026-10-04**, **2026-11-14** and **2026-12-01**, and every file the patch touches carries the
 notice in its own header. (The engine was first modified on 2026-09-04, on top of `v1.13.13`; this
 patch replaces that one.)
 
@@ -148,7 +148,7 @@ proves what is in a downloaded `.ipa` or Mac app is overstating it.
 What *can* be checked independently, and is worth more than a promise:
 
 1. **The libbox artefact, and this one is exact.** Fetch commit
-   `c005f35300ce76427dc285481ec5695f5b179cd2` (tag `v1.14.4`), apply
+   `a713aee3058f97f3facc98e85244a3e73c82dca1` (tag `v1.14.6`), apply
    `singbox-fork/0001-morke-trim.patch`, build by the recipe in `BUILD.md § 2`,
    and run `singbox-fork/libbox-digest.py` over the result. It should print the
    digests in `BUILD.md § 2.3`, byte for byte. We have run that comparison across

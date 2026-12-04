@@ -46,7 +46,7 @@ modified tree rather than the tag. `singbox-fork/0001-morke-trim.patch` is that
 modification, and it is a derivative of sing-box: it carries sing-box's own
 licence, GPL-3.0-or-later, exactly as the code it patches does. GPLv3 § 5(a)
 requires us to state that the work is modified and to date it — the current
-patch, against `v1.14.4`, is dated **2026-09-23**, **2026-10-04** and **2026-11-14**, and every
+patch, against `v1.14.6`, is dated **2026-09-23**, **2026-10-04**, **2026-11-14** and **2026-12-01**, and every
 file it touches carries the notice in its own header. See [`README.md`](README.md) and
 [`BUILD.md`](BUILD.md) § 1.
 

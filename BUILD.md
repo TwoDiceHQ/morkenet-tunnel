@@ -12,24 +12,24 @@ Read [README.md](README.md) first for what this repository is and is not.
 
 ## 1. The pin
 
-**sing-box `v1.14.4`, plus the Morke patch series** — upstream tag `v1.14.4` in
-[`SagerNet/sing-box`](https://github.com/SagerNet/sing-box/tree/v1.14.4), commit
-`c005f35300ce76427dc285481ec5695f5b179cd2`, with `singbox-fork/0001-morke-trim.patch`
+**sing-box `v1.14.6`, plus the Morke patch series** — upstream tag `v1.14.6` in
+[`SagerNet/sing-box`](https://github.com/SagerNet/sing-box/tree/v1.14.6), commit
+`a713aee3058f97f3facc98e85244a3e73c82dca1`, with `singbox-fork/0001-morke-trim.patch`
 applied on top.
 
 **We build a modified sing-box, and say so here because GPLv3 § 5(a) requires it.**
-The patch is dated `2026-09-23`, `2026-10-04` and `2026-11-14`, every file it touches carries a
+The patch is dated `2026-09-23`, `2026-10-04`, `2026-11-14` and `2026-12-01`, every file it touches carries a
 modification notice in its own header, and § 2 below is the recipe that turns the upstream
 commit plus that patch into the exact engine we ship. The upstream tag alone will
 **not** reproduce our artefact — see § 2.4.
 
 | Artefact | Value |
 |---|---|
-| Upstream tag | `v1.14.4` |
-| Upstream commit | `c005f35300ce76427dc285481ec5695f5b179cd2` |
+| Upstream tag | `v1.14.6` |
+| Upstream commit | `a713aee3058f97f3facc98e85244a3e73c82dca1` |
 | Patch | `singbox-fork/0001-morke-trim.patch` |
-| Patch SHA-256 | `ded97a1e8e4195e330ff71c0140367d26a9369ce31861cb03758644b98c76486` |
-| Version stamped into `constant.Version` | `1.14.4-morke.1` |
+| Patch SHA-256 | `e94e8ba87f3cee849f011ff19c22c72d2ba7f07eeedfe15749f33be5f70fbc4b` |
+| Version stamped into `constant.Version` | `1.14.6-morke.1` |
 
 **Pin the commit, not the tag.** Upstream has moved a release tag after the fact:
 `v1.13.13`, the base of our previous engine, pointed at
@@ -46,9 +46,12 @@ behaviour; the patch removes surface this client cannot reach, and one write thi
 client must not leave behind, and records that it did. Every change was measured on a real build: the package set `gomobile bind`
 compiles for iOS and macOS (`GOOS=ios|darwin go list -deps -tags … ./experimental/libbox`),
 and the symbol tables of the resulting `ios-arm64` and `macos-arm64_x86_64` slices. The patch was
-first written against `v1.14.1` (2026-09-23) and re-derived against `v1.14.4` (2026-11-14): every
-file it touches was compared with upstream's changes between the two, and the package set was
-classified again.
+first written against `v1.14.1` (2026-09-23), re-derived against `v1.14.4` (2026-11-14) and again
+against `v1.14.6` (2026-12-01): every file it touches was compared with upstream's changes between
+the versions, and the package set was classified again. Between `v1.14.4` and `v1.14.6` upstream
+changed none of the eleven files and the build links the same modules, so only the dates and the
+version stamp moved. `v1.14.6` is the version because `v1.14.5` stopped removing the post-quantum
+`X25519MLKEM768` key share from the REALITY handshake; the patch does not touch that code.
 
 - **`include/registry.go`** — the protocol registry. Upstream registers every
   protocol it ships. Morke's client refuses all but four egress types
@@ -103,7 +106,7 @@ classified again.
   added both; `v1.13.13`'s report had neither. A traffic record on disk is
   something this client does not keep, whatever the reason.
 - **`service/powerreport/device_darwin.m`** (added 2026-11-14) — the load-time
-  constructor `v1.14.4` added is removed. On iOS it ran when the library loaded,
+  constructor upstream added in `v1.14.4` is removed. On iOS it ran when the library loaded,
   whatever the host asked for, and switched on the device's battery monitoring
   for the life of the process. The battery is read only by the power-report
   recorder, which this client never enables; the reading function stays and,
@@ -138,16 +141,16 @@ No prebuilt releases exist; the framework is built from the pinned commit plus t
 
 **Prerequisites**
 
-- Go ≥ 1.25.5 — the published artefact was built with **go1.26.10 darwin/arm64**, the
-  toolchain upstream's own `v1.14.4` release uses; with a newer local Go, select it with
-  `GOTOOLCHAIN=go1.26.10` (the recipe does), because a different toolchain links a different
+- Go ≥ 1.26.0 — the published artefact was built with **go1.26.11 darwin/arm64**, the
+  toolchain upstream's own `v1.14.6` release uses; with a different local Go, select it with
+  `GOTOOLCHAIN=go1.26.11` (the recipe does), because a different toolchain links a different
   standard library and no digest below will match
 - Xcode with the full command-line tools — `xcode-select -p` must point at
   `Xcode.app`, not at the CommandLineTools stub. The published artefact was built
   with **Xcode 27.2 (27B52)**.
 
 > **sing-box uses its own gomobile fork** (`github.com/sagernet/gomobile`),
-> installed by `make lib_install` — pinned at `v0.1.13` for this version (as for `v1.14.1`). Upstream
+> installed by `make lib_install` — pinned at `v0.1.13` for this version (as for `v1.14.1` and `v1.14.4`). Upstream
 > `golang.org/x/mobile/cmd/gomobile` is **incompatible**. The Makefile target is
 > **`lib_apple`** — there is no `lib_ios` target.
 
@@ -156,9 +159,9 @@ No prebuilt releases exist; the framework is built from the pinned commit plus t
 ```sh
 git init sing-box && cd sing-box
 git remote add origin https://github.com/SagerNet/sing-box.git
-git fetch --depth 1 origin c005f35300ce76427dc285481ec5695f5b179cd2
+git fetch --depth 1 origin a713aee3058f97f3facc98e85244a3e73c82dca1
 git checkout FETCH_HEAD
-export GOTOOLCHAIN=go1.26.10
+export GOTOOLCHAIN=go1.26.11
 
 # 1. Apply the Morke patch series
 patch -p1 < <path-to-this-repo>/singbox-fork/0001-morke-trim.patch
@@ -187,9 +190,9 @@ those two were never linked into any shipped binary.
 
 | Slice | `Libbox` (static library) |
 |---|---|
-| `ios-arm64` | 47 309 344 bytes |
-| `ios-arm64_x86_64-simulator` | 92 165 872 bytes |
-| `macos-arm64_x86_64` | 89 525 584 bytes |
+| `ios-arm64` | 47 700 456 bytes |
+| `ios-arm64_x86_64-simulator` | 92 953 376 bytes |
+| `macos-arm64_x86_64` | 90 389 104 bytes |
 
 **The product is a static library.**
 `Libbox.xcframework/ios-arm64/Libbox.framework/Libbox` is an `ar` archive —
@@ -224,12 +227,13 @@ Expected, for the engine shipped with this tag:
 
 | Slice | Canonical SHA-256 |
 |---|---|
-| `ios-arm64` | `90c1a0941ceeaacd415d13864e017af8f031a67ad3746f7c069da075c66ad4c5` |
-| `ios-arm64_x86_64-simulator` | `91f0957a4bc7d0411c6b2effbc484eabcff9b7f104ed5d6ba562ab9962a9f729` |
-| `macos-arm64_x86_64` | `c43d25efecc048bf4bbe378d89c5aaa2c551c9cdfe2d87b66f377def9dd48085` |
+| `ios-arm64` | `3ac73e7f249f38429487ebb364cb47cee8b563070badb71ff24de233e8fe9029` |
+| `ios-arm64_x86_64-simulator` | `adcd81b8294457256936224558e49d84d548a46eed6748a9ea44fc2d9b465c10` |
+| `macos-arm64_x86_64` | `4315f01150ae6f75e23101954604968d216646d0218386eac1a0bd4f901e6998` |
 
 Measured on two builds from two fresh fetches of the commit, in separate directories with
-separate Go build caches (2026-11-14). The previous engine, `1.14.1-morke.2`, was
+separate Go build caches (2026-12-01). The previous engine, `1.14.4-morke.1`, was
+`90c1a094…c4c5` · `91f0957a…f729` · `c43d25ef…8085`; before it `1.14.1-morke.2` was
 `4a3a7fcf…358b` · `e2aa6512…6b37` · `c5f40142…629e`.
 
 A plain `shasum -a 256` of the same files will **not** match between builds, by

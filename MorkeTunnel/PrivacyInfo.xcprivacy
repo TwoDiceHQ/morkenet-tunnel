@@ -10,8 +10,8 @@
 	     Swift/C/ObjC — which contains none of these APIs. The shipping ios-arm64 slice is a
 	     STATIC archive ("current ar archive") carrying no manifest of its own, so libbox's
 	     symbols become this bundle's to declare.
-	     Re-measured 2026-11-14 (T-ARCH-43, engine v1.14.4-morke.1), after 2026-09-23 (T-REL-14(b),
-	     v1.14.1-morke.1), both times on the LINKED Release
+	     Re-measured 2026-12-01 (T-ARCH-45 / P107b, engine v1.14.6-morke.1), after 2026-11-14 (T-ARCH-43,
+	     v1.14.4-morke.1) and 2026-09-23 (T-REL-14(b), v1.14.1-morke.1), each time on the LINKED Release
 	     arm64 appex from an ARCHIVE (`xcodebuild archive … CODE_SIGNING_ALLOWED=NO
 	     LD_GENERATE_MAP_FILE=YES`), read from its link map and `nm -u`: _stat _fstat _fstatat
 	     _lstat _mach_absolute_time are imported, and nothing else on Apple's required-reason
@@ -26,7 +26,13 @@
 	     adds a category. v1.14.4 changes the imports again (+ _dispatch_async __dispatch_main_q
 	     _if_indextoname _notify_register_file_descriptor, the NSProcessInfo / NSThread / UIDevice
 	     classes of sing-box's power report; − _notify_check _notify_register_check) and none of
-	     those is on the list either, so the two categories below stand unchanged.
+	     those is on the list either, so the two categories below stand unchanged. v1.14.6 only
+	     removes imports: − _notify_register_file_descriptor, with sing-tun/dnsinfo (nm -u on the
+	     ios-arm64 slice: 2 → 0); _dispatch_async and _notify_cancel are absent too, but already
+	     from the shipped v1.14.4-morke.1 slice (after T-ARCH-43b's battery-monitor cut, which this
+	     note predated). 494 undefined symbols in the archived appex (32 645 616 bytes); the
+	     required-reason ones are still exactly _stat _fstat _fstatat _lstat _mach_absolute_time,
+	     so both categories stand unchanged again.
 
 	     This file is a bundle RESOURCE, not a linked dependency: it adds nothing to what MorkeTunnel
 	     links (MorkeShared and WidgetKit, T-EXT-1), and the NE memory budget is untouched. -->
@@ -41,7 +47,7 @@
 	<array>
 		<dict>
 			<!-- _stat _fstat _fstatat _lstat, from libbox — all four imported by the v1.14.1
-			     archive (2026-09-23) and by the v1.14.4 archive (2026-11-14).
+			     archive (2026-09-23), the v1.14.4 archive (2026-11-14) and the v1.14.6 archive (2026-12-01).
 			     C617.1 is "metadata of files inside the app container, app group container, or
 			     the app's CloudKit container". SingBoxTunnel.start puts every path libbox
 			     touches inside the App Group container: basePath = container,
@@ -59,7 +65,7 @@
 		</dict>
 		<dict>
 			<!-- _mach_absolute_time, from libbox (imported by the v1.14.1 archive, 2026-09-23, and
-			     the v1.14.4 archive, 2026-11-14):
+			     the v1.14.4 archive, 2026-11-14, and the v1.14.6 archive, 2026-12-01):
 			     Go's monotonic clock (runtime.nanotime, backing timers, deadlines and
 			     time.Since) plus the vendored tracing library's clock.
 			     35F9.1 is "measure the amount of time that has elapsed between events that
