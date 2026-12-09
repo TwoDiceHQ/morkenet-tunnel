@@ -58,7 +58,7 @@ cannot be generated or installed, so they are inside the definition.
 
 ---
 
-## Resolved list — 2026-12-01
+## Resolved list — 2026-12-09
 
 Left column is the path **in this repository**. `MorkeShared/` is published flat;
 in the Morke tree it lives at `MorkeKit/Sources/MorkeShared/`. The macOS
@@ -75,29 +75,29 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 
 | Published path | SHA-256 | Lines |
 |---|---|---|
-| `MorkeTunnel/PacketTunnelProvider.swift` | `a19886fd…e34500` | 606 |
-| `MorkeTunnel/SingBoxTunnel.swift` | `ca32c64d…481008` | 324 |
-| `MorkeTunnel/TunnelAnalytics.swift` | `707b5ce5…a1f28e` | 396 |
-| `MorkeTunnel/ExtensionPlatformInterface.m` | `290b66ac…1520db` | 751 |
-| `MorkeTunnel/ExtensionPlatformInterface.h` | `8b747882…9af9fb` | 61 |
-| `MorkeTunnel/MorkeTunnelNetHelpers.c` | `dd32bae6…326033` | 140 |
-| `MorkeTunnel/MorkeTunnelNetHelpers.h` | `b5326097…d7e315` | 106 |
-| `MorkeTunnel/MorkeTunnel-Bridging-Header.h` | `f6a7ac93…90f734` | 29 |
-| `MorkeTunnelMac/main.swift` | `8ada8f06…c39607` | 75 |
-| `MorkeShared/AnalyticsLedger.swift` | `6e2cd1dd…b7e433` | 961 |
-| `MorkeShared/AppGroup.swift` | `b5e22810…fa5e53` | 694 |
-| `MorkeShared/MorkeLog.swift` | `0af77295…929a5d` | 58 |
-| `MorkeShared/SharedKeychain.swift` | `6b10893f…70804d` | 349 |
-| `MorkeShared/SingBoxConfig.swift` | `57768dcf…af1ca0` | 56 |
-| `MorkeShared/SingBoxConfigStrip.swift` | `4aae4280…da58e6` | 159 |
-| `MorkeShared/SingBoxGVisorStack.swift` | `fa784ece…b5dbd2` | 106 |
-| `MorkeShared/TunnelConfigCache.swift` | `db0c056e…5ca9fb` | 524 |
-| `MorkeShared/TunnelControl.swift` | `37733840…2d5279` | 394 |
-| `MorkeShared/TunnelDiagnostics.swift` | `703a1a96…2b663b` | 198 |
-| `MorkeShared/TunnelExtensionConstants.swift` | `46fa2095…cdcd02` | 66 |
-| `MorkeShared/VPNSurfaceState.swift` | `129e9210…9512b7` | 237 |
+| `MorkeTunnel/PacketTunnelProvider.swift` | `53b63f32…80de48` | 375 |
+| `MorkeTunnel/SingBoxTunnel.swift` | `78d78c3d…9f19e4` | 198 |
+| `MorkeTunnel/TunnelAnalytics.swift` | `315f7088…7efb90` | 304 |
+| `MorkeTunnel/ExtensionPlatformInterface.m` | `e41f986f…a2c417` | 631 |
+| `MorkeTunnel/ExtensionPlatformInterface.h` | `c25aa6b5…c24460` | 47 |
+| `MorkeTunnel/MorkeTunnelNetHelpers.c` | `64a579c9…f3b674` | 105 |
+| `MorkeTunnel/MorkeTunnelNetHelpers.h` | `c26def06…20ee1d` | 62 |
+| `MorkeTunnel/MorkeTunnel-Bridging-Header.h` | `26500584…a6960a` | 26 |
+| `MorkeTunnelMac/main.swift` | `8281af5d…49d6eb` | 71 |
+| `MorkeShared/AnalyticsLedger.swift` | `fe47b488…0cf98b` | 699 |
+| `MorkeShared/AppGroup.swift` | `191ec783…914cda` | 470 |
+| `MorkeShared/MorkeLog.swift` | `bf367528…a7770c` | 45 |
+| `MorkeShared/SharedKeychain.swift` | `4f7dd68b…2adc6b` | 216 |
+| `MorkeShared/SingBoxConfig.swift` | `da56c239…210b97` | 49 |
+| `MorkeShared/SingBoxConfigStrip.swift` | `bd6707a0…82d6ae` | 119 |
+| `MorkeShared/SingBoxGVisorStack.swift` | `82ac8e43…884d30` | 78 |
+| `MorkeShared/TunnelConfigCache.swift` | `1985fd45…38341d` | 379 |
+| `MorkeShared/TunnelControl.swift` | `d561ad34…88e0e2` | 500 |
+| `MorkeShared/TunnelDiagnostics.swift` | `d6ceaae9…ee3c79` | 134 |
+| `MorkeShared/TunnelExtensionConstants.swift` | `5f59f0dc…4e23f6` | 51 |
+| `MorkeShared/VPNSurfaceState.swift` | `a35a1f77…5b7983` | 125 |
 
-**21 files, 6 290 lines.**
+**21 files, 4 684 lines.**
 
 **Which extension compiles what.** The iOS extension compiles every source file in
 `MorkeTunnel/`. The macOS system extension compiles `PacketTunnelProvider.swift`,
@@ -160,6 +160,26 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 > `singbox-fork/` digests of D (re-derived by P107), match the tree digest for digest; the export set is
 > exactly the 26 rows of A and B. The safety sweep below, run on the three changed files, finds only what
 > it found before.
+>
+> **Re-measured 2026-12-09 (27.2.0 (7), sing-box `v1.14.6` unchanged): 21 files, 4 684 lines.** That is 6 290
+> minus 1 606. Every row of A changed. Most of the drop is P181's removal of every code comment (the
+> maintainer's no-comments rule, 2026-12-06): twelve files changed by comments alone (`AnalyticsLedger.swift`,
+> `TunnelConfigCache.swift`, `SingBoxTunnel.swift`, `TunnelDiagnostics.swift`, `SingBoxConfigStrip.swift`,
+> `MorkeTunnelNetHelpers.c`, `SingBoxGVisorStack.swift`, `TunnelExtensionConstants.swift`,
+> `ExtensionPlatformInterface.h`, `MorkeLog.swift`, `SingBoxConfig.swift` and the bridging header). Code changed
+> in the other nine as well: `TunnelControl.swift` (+106 net), `AppGroup.swift` (−224 net),
+> `PacketTunnelProvider.swift` (−231), `ExtensionPlatformInterface.m` (−120), `SharedKeychain.swift` (−133),
+> `VPNSurfaceState.swift` (−112), `TunnelAnalytics.swift` (−92), `MorkeTunnelNetHelpers.h` (−44) and
+> `MorkeTunnelMac/main.swift` (−4), by P159, P164, P172b, P174c, P177b, P202, P212, P220, P239 and P252
+> (`git log 5002d42e..` on the perimeter). No file joined or left the
+> perimeter, no `import`, `#import`, `#include` or `@import` line changed, and every licence notice is the 27.1.0
+> notice byte for byte, so the notices are still 680 lines and the code without them is 4 684 − 680 =
+> **4 004** lines. In block B, `PrivacyInfo.xcprivacy` (101 → 34), `MorkeTunnel-macOS.entitlements` (31 → 24) and
+> `macOS/MorkeTunnel-macOS-Info.plist` (57 → 37) lost only their XML comments; their keys and values did not
+> change. B totals 5 files, 144 lines. The three `singbox-fork/` digests of D and the `LICENSE` digest match.
+> The export set is exactly the 26 rows of A and B. The safety sweep below finds only the plist DTD URLs, the
+> GPL notice URLs, the keychain's `kSecClassGenericPassword` and the analytics erase `token`, and no
+> `URLSession` (P263).
 
 **One system framework joined the extension's links, and the rule adds no file
 for it.** `PacketTunnelProvider.swift` now imports Apple's `WidgetKit`, so that a
@@ -178,9 +198,9 @@ still links `MorkeShared` and `Libbox.xcframework` and nothing else of ours.
 |---|---|---|
 | `MorkeTunnel/Info.plist` | `c63f1779…35fa02` | 31 |
 | `MorkeTunnel/MorkeTunnel.entitlements` | `9f4f660b…28e1ec` | 18 |
-| `MorkeTunnel/PrivacyInfo.xcprivacy` | `b2855ee9…f8aeb7` | 101 |
-| `MorkeTunnel/MorkeTunnel-macOS.entitlements` | `b523c86f…560ac3` | 31 |
-| `macOS/MorkeTunnel-macOS-Info.plist` | `546d442b…614215` | 57 |
+| `MorkeTunnel/PrivacyInfo.xcprivacy` | `1c7065bb…493d30` | 34 |
+| `MorkeTunnel/MorkeTunnel-macOS.entitlements` | `dcd15a4e…4fb438` | 24 |
+| `macOS/MorkeTunnel-macOS-Info.plist` | `122f6bfc…177ef4` | 37 |
 
 These five are in the perimeter under limb (2) of the rule, and this is a
 reading, not a copy of somebody's list: without the `Info.plist` there is no

@@ -23,7 +23,4 @@
 // Corresponding Source (GPLv3 § 6) and the build recipe that produced the object
 // code: README.md and BUILD.md in the repository this file is published from.
 
-// MorkeTunnel Swift–Objective-C bridging header.
-// Imports ObjC classes that Swift code in the MorkeTunnel target needs to reference directly.
-
 #import "ExtensionPlatformInterface.h"

@@ -40,41 +40,9 @@
 
 import Foundation
 
-// MARK: - SingBoxConfigStrip (T-ROUTE-8)
-//
-// The Smart merge taken back off a config: the exact inverse of `SingBoxConfigMerge.apply`, in the one
-// module both processes link. ONE implementation, two callers:
-//   • the app, through `SingBoxConfigMerge.revert` (P15's leaving-Smart reify, T-ROUTE-6's fallback);
-//   • the tunnel, when the engine refuses a start whose config names a local rule-set: it strips the
-//     merge and starts once more with what is left, the full tunnel (PacketTunnelProvider, T-ROUTE-8).
-//     MorkeTunnel links MorkeShared and never MorkeServices, which is why this is not in
-//     SingBoxConfigMerge.swift.
-//
-// What it removes, each piece recognised by its own shape, never by position:
-//  • every rule that is exactly `{rule_set, action: "route", outbound: "direct"}` and whose tags all
-//    name entries of the shape below — matched by `action`, outbound and tags, as `apply` matches it;
-//  • the `rule_set` entries those rules name, each exactly `{type: "local", tag, format: "binary",
-//    path}` — the server cannot send a local set, since it cannot know a path on this device;
-//  • `experimental.cache_file` when it is exactly `{enabled: true, path: cachePath}`.
-// A container left empty by the removal is dropped too, because `apply` created it: the server sends
-// neither `route.rule_set` nor `experimental` (frozen contract), and its `route.rules` is never empty.
-// The `direct` OUTBOUND stays — the server sends one anyway, and a server-sent outbound is not ours to
-// remove. `route.final` is never read or written, so what is left sends everything to the proxy.
-//
-// Contract (pinned by tests): `strip(apply(x))` equals `x` as JSON on both server rule shapes, with and
-// without the gVisor rewrite (which touches only `inbounds`), and a config carrying none of the above
-// is nil — nothing of ours, so the caller keeps its bytes exactly.
-//
-// Foundation only, no state, nothing logged: the tunnel runs it inside the Packet-Tunnel memory budget,
-// and only on a start that has already failed.
 public nonisolated enum SingBoxConfigStrip {
-
-    // The outbound tag the merge's rule routes to (`SingBoxConfigMerge.directTag`).
     public static let directTag = "direct"
 
-    // Where the merge points sing-box's cache_file: the App Group container, the one directory
-    // TunnelWorkspace.wipe() clears (api.md § The `experimental.cache_file` contract). The app and the
-    // iOS appex resolve the same container, so both callers derive the same path.
     public static var defaultCachePath: String {
         FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: AppGroup.appGroupID)?
@@ -83,19 +51,15 @@ public nonisolated enum SingBoxConfigStrip {
     }
 
     public struct Stripped: Sendable, Equatable {
-        // The config without the merge.
         public let config: SingBoxConfig
-        // The `path` of each local rule-set entry removed, in config order. Empty when only the
-        // cache_file was ours: then no list was in the config.
         public let ruleSetPaths: [String]
     }
 
     public enum Failure: Error, Sendable {
-        case malformedConfig      // the raw bytes are not a JSON object
-        case serializationFailed  // re-serialization of the stripped config failed
+        case malformedConfig
+        case serializationFailed
     }
 
-    // nil: nothing of ours in `config`.
     public static func strip(_ config: SingBoxConfig, cachePath: String = defaultCachePath) throws -> Stripped? {
         guard var root = (try? JSONSerialization.jsonObject(with: config.raw)) as? [String: Any] else {
             throw Failure.malformedConfig
@@ -103,7 +67,6 @@ public nonisolated enum SingBoxConfigStrip {
         var changed = false
         var ruleSetPaths: [String] = []
 
-        // 1. The appended rules and the local entries they name.
         if var route = root["route"] as? [String: Any] {
             var ruleSetEntries = route["rule_set"] as? [[String: Any]] ?? []
             let localTags = Set(ruleSetEntries.filter(isLocalRuleSet).compactMap { $0["tag"] as? String })
@@ -131,7 +94,6 @@ public nonisolated enum SingBoxConfigStrip {
             }
         }
 
-        // 2. cache_file, only when it is exactly the one `apply` writes.
         if var experimental = root["experimental"] as? [String: Any],
            let cacheFile = experimental["cache_file"] as? [String: Any],
            Set(cacheFile.keys) == ["enabled", "path"],
@@ -149,8 +111,6 @@ public nonisolated enum SingBoxConfigStrip {
         return Stripped(config: SingBoxConfig(raw: data), ruleSetPaths: ruleSetPaths)
     }
 
-    // The entry `apply` writes for one list, and nothing else: `{type: "local", tag, format: "binary",
-    // path}`.
     private static func isLocalRuleSet(_ entry: [String: Any]) -> Bool {
         Set(entry.keys) == ["type", "tag", "format", "path"]
             && (entry["type"] as? String) == "local"

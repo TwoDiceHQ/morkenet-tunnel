@@ -40,37 +40,14 @@
 
 import Foundation
 
-// MARK: - SingBoxGVisorStack (T-CFG-17, moved here by T-MAC-26)
-//
-// The kill switch sets `includeAllNetworks`, and sing-box's `system` and `mixed` TUN stacks are
-// incompatible with it (libbox's `tun.NewStack` returns `ErrIncludeAllNetworks`); only gVisor forwards
-// correctly then. The backend pins `stack: "system"`, so with the kill switch on every `tun` inbound's
-// `stack` is rewritten to `"gvisor"`. The reasoning in full is SingBoxKillSwitchStack's header.
-//
-// ONE implementation, in the one module both processes link, as SingBoxConfigStrip did for T-ROUTE-8:
-//   • the app, through `SingBoxKillSwitchStack.applyingGVisorStack` (iOS: connect, storeConfig and the
-//     kill-switch reify rewrite the config stored in the Keychain);
-//   • the macOS system extension, at START (T-MAC-26): the Mac's config now sits in the extension's
-//     root-only cache (TunnelConfigCache), out of the app's reach while the tunnel is down, so the
-//     extension rewrites the bytes it is about to run, from the profile's own `includeAllNetworks`
-//     (`forStart`). The engine's stack and the OS policy then agree on every start path.
-//
-// Pure: only the `stack` value of `tun` inbounds changes, every other field and the inbound order are
-// kept. Idempotent: an already-gVisor config (or one with no `tun` inbound) comes back byte for byte.
-// Foundation only, no state, nothing logged: the extension runs it inside the Packet-Tunnel memory
-// budget, once per start and only with the kill switch on.
 public nonisolated enum SingBoxGVisorStack {
-
-    // The only TUN stack compatible with `includeAllNetworks` (sing-tun: system/mixed are rejected).
     public static let stack = "gvisor"
 
     public enum Failure: Error, Sendable {
-        case malformedConfig      // the raw bytes are not a JSON object
-        case serializationFailed  // re-serialization of the rewritten config failed
+        case malformedConfig
+        case serializationFailed
     }
 
-    // Returns a config whose every `tun` inbound uses the gVisor stack, or the input untouched when no
-    // `tun` inbound needs rewriting, so its bytes are preserved exactly.
     public static func applying(to config: SingBoxConfig) throws -> SingBoxConfig {
         guard var root = (try? JSONSerialization.jsonObject(with: config.raw)) as? [String: Any] else {
             throw Failure.malformedConfig
@@ -86,8 +63,6 @@ public nonisolated enum SingBoxGVisorStack {
             }
         }
 
-        // Nothing to rewrite (no tun inbound, or already gVisor): return the input untouched so the
-        // bytes are preserved exactly.
         guard changed else { return config }
 
         root["inbounds"] = inbounds
@@ -97,9 +72,6 @@ public nonisolated enum SingBoxGVisorStack {
         return SingBoxConfig(raw: data)
     }
 
-    // The extension's decision at start: the rewrite when the profile it was started with carries
-    // `includeAllNetworks`, the config byte for byte otherwise (the server-pinned stack, and the memory
-    // profile the backend chose for it).
     public static func forStart(_ config: SingBoxConfig, includeAllNetworks: Bool) throws -> SingBoxConfig {
         includeAllNetworks ? try applying(to: config) : config
     }

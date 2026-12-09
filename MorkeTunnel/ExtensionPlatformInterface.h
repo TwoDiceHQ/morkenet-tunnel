@@ -26,9 +26,6 @@
 #import <Foundation/Foundation.h>
 #import <NetworkExtension/NetworkExtension.h>
 
-// Suppress warnings that originate in gobind-generated Libbox headers:
-// • -Wnullability: conflicting nullable/nonnull specifiers on -init overrides
-// These are upstream gobind artifacts unrelated to our code.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wnullability"
 @import Libbox;
@@ -36,26 +33,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Bridges the sing-box engine (libbox) to iOS Network Extension APIs.
-/// Conforms to LibboxPlatformInterface (TUN setup, interface monitoring, process info)
-/// and LibboxCommandServerHandler (service lifecycle, system proxy, debug).
-///
-/// All protocol methods are called from Go goroutines (arbitrary C threads).
-/// The MorkeTunnel target omits SWIFT_DEFAULT_ACTOR_ISOLATION so methods run
-/// on the calling thread without actor-isolation violations.
 @interface ExtensionPlatformInterface : NSObject <LibboxPlatformInterface, LibboxCommandServerHandler>
 
 - (instancetype)initWithProvider:(NEPacketTunnelProvider *)provider NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
-/// Cancel the path monitor and drop the interface listener (the provider stays a weak reference).
-/// Must be called before releasing the LibboxCommandServer on stop.
 - (void)reset;
 
 @end
 
 NS_ASSUME_NONNULL_END
 
-// P9g: the C helpers are called from Swift as well (TunnelAnalytics.swift), and this header is the
-// target's bridging header's one import.
 #include "MorkeTunnelNetHelpers.h"

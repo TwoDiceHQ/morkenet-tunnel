@@ -67,9 +67,9 @@ version stamp moved. `v1.14.6` is the version because `v1.14.5` stopped removing
   decode instead of being constructed.
 - **`cmd/internal/build_libbox/main.go`** — the build script. The optional-feature
   tags drop to `with_gvisor,with_utls,badlinkname,tfogo_checklinkname0`
-  (+ `grpcnotrace` on Darwin, + `with_low_memory` off macOS), the Apple bind target
-  drops the two tvOS slices nothing links, and the version stamp stops shelling out
-  to `git describe` so the build no longer depends on VCS state.
+  (+ `grpcnotrace` on Darwin, + `with_low_memory` off macOS), the default Apple bind
+  target leaves out the two tvOS slices (built apart, § 2.2), and the version stamp
+  stops shelling out to `git describe` so the build no longer depends on VCS state.
 - **`experimental/libbox/native_shell_session.go`** and its stub — the build
   constraint excludes both Apple platforms: iOS since 2026-09-23, macOS since
   2026-11-14. Upstream builds the file on Linux, Android, macOS and iOS, which links
@@ -184,9 +184,14 @@ sing-box code it wraps; the output is GPL-3.0-or-later like its input.
 
 ### 2.2 What it produces
 
-Three slices, not five. Upstream's `build_libbox` also emits `tvos-arm64` and
-`tvos-arm64_x86_64-simulator`; there is no tvOS target in the Xcode project, so
-those two were never linked into any shipped binary.
+Three shipping slices. Upstream's `build_libbox` also emits `tvos-arm64` and
+`tvos-arm64_x86_64-simulator`; the patched default target leaves them out. The
+vendored `Libbox.xcframework` carries five slices since 2026-12-07: the two tvOS
+ones are built from the same patched tree through `build_libbox -platform
+tvos,tvossimulator` and joined to the three below unchanged, for the project's
+`Morke (tvOS)` and `MorkeTunnel (tvOS)` targets. No tvOS build has been released,
+so no shipped binary carries a tvOS slice; this kit covers the three below until a
+tvOS release adds the tvOS recipe and digests.
 
 | Slice | `Libbox` (static library) |
 |---|---|

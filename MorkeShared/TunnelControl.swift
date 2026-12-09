@@ -41,108 +41,52 @@
 #if os(macOS)
 import Foundation
 
-// MARK: - TunnelControl (T-MAC-26h, macOS only)
-//
-// THE APP'S ONE CHANNEL INTO THE SYSTEM EXTENSION (P84 points 1 and 2). The extension publishes a Mach service,
-// NEMachServiceName in Config/MorkeTunnel-macOS-Info.plist (`$(MORKE_APP_GROUP).tunnel`, the same string as
-// `machServiceName` below in each configuration), and answers four requests on it, each with a reply:
-//   • put    — cache this Connect's config as the Mac's one record (TunnelConfigCache), with the Kill Switch the
-//              Connect saved and the hash of the account it is for. Sent before every in-app start; the app
-//              starts the tunnel, and arms on-demand, only after the reply says it is cached;
-//   • setKillSwitch — the Kill Switch changed (Settings, Network Configuration, its confirm), so the record's flag,
-//              which alone chooses the start's TUN stack, follows it (the maintainer, 2026-11-17, «Как на iOS, с
-//              XPC»; TunnelConfigCache's header). ON is sent and answered before the app saves includeAllNetworks
-//              on, OFF after it saved it off;
-//   • revoke — discard the record when the caller's macOS user put it: sign-out, Reset VPN profile, account
-//              deletion, a lapse;
-//   • state  — whether a record a start would run is held, the hash of its account, and whether the caller's
-//              macOS user put it. Never a config byte: nothing of the secret ever leaves the extension.
-// This replaces T-MAC-26b's provider messages (a handover to an idle session right before every start, the one
-// start shape that ever reset, P84 § 03) and is what Apple's DTS describes for a system extension: "most
-// products use XPC for their communication. In the sysex, publish a named XPC endpoint by setting the
-// NEMachServiceName property" (forum thread 800887).
-//
-// WHO MAY CALL. The endpoint is global: "Any process on the system can open a connection to it. Your XPC
-// listener must be prepared for this" (the same thread). So the listener carries a code-signing requirement on
-// its client — our app's bundle identifier, signed by our team through Apple's CA (`clientRequirement`) — set
-// with -[NSXPCListener setConnectionCodeSigningRequirement:], and a peer that does not match "is automatically
-// rejected before consulting the delegate" (NSXPCConnection.h, MacOSX27.2.sdk). The app sets the mirror
-// requirement on its own connection (`serviceRequirement`), so it never hands the config to anything but our
-// extension, and looks the name up in the privileged bootstrap (NSXPCConnectionPrivileged), where the system
-// extension's service lives.
-//
-// WHAT THE EXTENSION KNOWS OF THE CALLER is the peer's effective uid (NSXPCConnection.effectiveUserIdentifier),
-// taken from the connection, never from the request: it names the macOS user whose app put the record, and
-// scopes a revoke to that user.
-//
-// SERIAL. Every request runs on `queue`, as the extension's start-time read does, so a put, a revoke and a
-// start's read never interleave on the file, and the exit after a stop (P84 point 0) never cuts a request in
-// half.
 @objc(MorkeTunnelControl)
 public protocol TunnelControlXPC {
-    // Cache `config` as the record, with the Kill Switch the Connect saved. `account`: TunnelControl.accountHash of
-    // the account the Connect is for. Replies with a PutReply raw value.
     func put(config: Data, killSwitch: Bool, account: Data, reply: @escaping (Int) -> Void)
-    // Set the record's Kill Switch flag. Replies with a KillSwitchReply raw value.
     func setKillSwitch(on: Bool, reply: @escaping (Int) -> Void)
-    // Discard the record when the caller's macOS user put it, or nothing can read it. Replies with a
-    // RevokeReply raw value.
     func revoke(reply: @escaping (Int) -> Void)
-    // Replies (held, the record's account hash or nil, whether the caller's macOS user put it).
     func state(reply: @escaping (Bool, Data?, Bool) -> Void)
+    @objc optional func analytics(account: Data, reply: @escaping (Data?) -> Void)
+    @objc optional func eraseAnalytics(account: Data, kind: Int, reply: @escaping (Int) -> Void)
 }
 
 public nonisolated enum TunnelControl {
-
-    // The extension's NEMachServiceName: `$(MORKE_APP_GROUP).tunnel`, so each variant (P75) has its own.
     public static let machServiceName = AppGroup.appGroupID + ".tunnel"
 
-    // The team every Morke binary is signed by (DEVELOPMENT_TEAM, project.pbxproj).
     public static let teamIdentifier = "VM3XX8889Q"
 
-    // The Mac app's bundle identifier, chosen at compile time as AppGroup.appGroupID is (P75): the Debug build is
-    // "Morke Dev", its own app beside the Release Morke, with its own extension and Mach service.
     #if DEBUG
     public static let appBundleIdentifier = "tech.twodice.morke.dev"
     #else
     public static let appBundleIdentifier = "tech.twodice.morke"
     #endif
 
-    // What the extension's listener requires of a client: our app, signed by our team. `anchor apple generic`
-    // covers both the Developer ID (Release) and the Apple Development (Debug) certificate, whose leaf names the
-    // team in its subject's OU. Release also requires a Developer ID Application leaf (Apple's marker OID
-    // 1.2.840.113635.100.6.1.13), so a development-signed build of the same bundle identifier — debuggable, with
-    // get-task-allow — is no client of a shipped extension.
     public static let clientRequirement = requirement(identifier: appBundleIdentifier)
 
-    // What the app requires of the service it reaches: our system extension, signed by our team (in Release,
-    // with a Developer ID leaf, as above).
     public static let serviceRequirement = requirement(identifier: TunnelExtensionConstants.bundleID)
 
-    static func requirement(identifier: String) -> String {
+    static func requirement(identifier: String, isRelease: Bool = isReleaseBuild) -> String {
         let signed = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(teamIdentifier)\""
-        #if DEBUG
-        return signed
-        #else
-        return signed + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-        #endif
+        return isRelease ? signed + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" : signed
     }
+
+    #if DEBUG
+    private static let isReleaseBuild = false
+    #else
+    private static let isReleaseBuild = true
+    #endif
 
     public static func interface() -> NSXPCInterface {
         NSXPCInterface(with: TunnelControlXPC.self)
     }
 
-    // Every request, and the extension's start-time read of the record, run here (the header's SERIAL).
     public static let queue = DispatchQueue(label: "tech.twodice.morke.tunnel-control")
 
-    // The account a record is for, as the record and `state` carry it: a SHA-256 of the account id behind a
-    // fixed label, so the value names no account id and is no join key with any other digest of it (the
-    // analytics container's, AnalyticsLedger). nil (no session) hashes as the empty id.
     public static func accountHash(_ accountID: String?) -> Data {
         TunnelConfigCache.sha256(Data(("morke.macos.tunnel-account\u{0}" + (accountID ?? "")).utf8))
     }
 
-    // What `state` answers.
     public struct State: Sendable, Equatable {
         public let held: Bool
         public let account: Data?
@@ -155,7 +99,6 @@ public nonisolated enum TunnelControl {
         }
     }
 
-    // The put's reply, as it travels.
     public enum PutReply: Int, Sendable, Equatable {
         case cached        = 0
         case malformed     = 1
@@ -172,7 +115,6 @@ public nonisolated enum TunnelControl {
         }
     }
 
-    // The revoke's reply, as it travels. Every answer but `failed` means no record of the caller's is left.
     public enum RevokeReply: Int, Sendable, Equatable {
         case removed          = 0
         case nothingToRemove  = 1
@@ -191,8 +133,6 @@ public nonisolated enum TunnelControl {
         public var leavesNothingOfTheCallers: Bool { self != .failed }
     }
 
-    // The Kill Switch request's reply, as it travels. Every answer but `failed` means no start can run the record
-    // on a stack other than the one the app said.
     public enum KillSwitchReply: Int, Sendable, Equatable {
         case set         = 0
         case nothingHeld = 1
@@ -209,69 +149,211 @@ public nonisolated enum TunnelControl {
         public var recordAgrees: Bool { self != .failed }
     }
 
-    // What the extension logs, as a constant each (TunnelControlListener's `report`). No value, no uid.
+    public enum AnalyticsErase: Int, Sendable, Equatable, Comparable {
+        case reset           = 0
+        case accountDeletion = 1
+
+        public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    public enum EraseAnalyticsReply: Int, Sendable, Equatable {
+        case removed         = 0
+        case nothingToRemove = 1
+        case failed          = 2
+
+        public var confirmsTheErase: Bool { self != .failed }
+    }
+
+    static func analyticsDirectory(user: uid_t, account: Data, container: URL? = nil) -> URL? {
+        guard account.count == TunnelConfigCache.accountLength,
+              let root = container ?? AppGroup.defaultContainer() else { return nil }
+        return AnalyticsLedger.analyticsDirectory(in: root)
+            .appendingPathComponent(String(user), isDirectory: true)
+            .appendingPathComponent(hex(account), isDirectory: true)
+    }
+
+    public static func recordedAnalyticsDirectory(container: URL? = nil) -> AppGroup.TunnelAnalyticsDirectory? {
+        guard let root = container ?? AppGroup.defaultContainer(),
+              let bytes = try? Data(contentsOf: TunnelConfigCache.url(in: root)),
+              let record = TunnelConfigCache.decode(bytes),
+              let url = analyticsDirectory(user: record.putter, account: record.account, container: root) else { return nil }
+        return AppGroup.TunnelAnalyticsDirectory(url: url, isPending: false)
+    }
+
+    @discardableResult
+    public static func createRecordedAnalyticsDirectory(_ directory: URL) -> Bool {
+        guard !isMarkedDeleted(directory) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    static func deletionMark(of directory: URL) -> URL {
+        directory.deletingLastPathComponent().appendingPathComponent(directory.lastPathComponent + ".deleted")
+    }
+
+    private static func isMarkedDeleted(_ directory: URL) -> Bool {
+        var info = stat()
+        return deletionMark(of: directory).withUnsafeFileSystemRepresentation { path in
+            guard let path else { return true }
+            return lstat(path, &info) == 0 || errno != ENOENT
+        }
+    }
+
+    static func clearDeletionMark(user: uid_t, account: Data, container: URL?) {
+        guard let directory = analyticsDirectory(user: user, account: account, container: container) else { return }
+        try? FileManager.default.removeItem(at: deletionMark(of: directory))
+    }
+
+    public static func recordedKillSwitch(container: URL? = nil) -> Bool? {
+        guard let root = container ?? AppGroup.defaultContainer(),
+              let bytes = try? Data(contentsOf: TunnelConfigCache.url(in: root)),
+              let record = TunnelConfigCache.decode(bytes) else { return nil }
+        return record.killSwitch
+    }
+
+    static func analyticsDocument(user: uid_t, account: Data, container: URL?) -> Data? {
+        guard let directory = analyticsDirectory(user: user, account: account, container: container) else { return nil }
+        return try? Data(contentsOf: AnalyticsLedger.url(named: AnalyticsLedger.tunnelDocumentName, in: directory))
+    }
+
+    static func eraseAnalytics(user: uid_t, account: Data, kind: AnalyticsErase, container: URL?,
+                               removeItem: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) })
+        -> EraseAnalyticsReply {
+        guard account.count == TunnelConfigCache.accountLength else { return .failed }
+        guard let root = container ?? AppGroup.defaultContainer(),
+              let directory = analyticsDirectory(user: user, account: account, container: root) else {
+            return .nothingToRemove
+        }
+        if kind == .accountDeletion {
+            var marked = true
+            do {
+                try FileManager.default.createDirectory(at: directory.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try Data().write(to: deletionMark(of: directory))
+            } catch {
+                marked = false
+            }
+            do {
+                try removeItem(directory)
+                return marked ? .removed : .failed
+            } catch {
+                return !marked || FileManager.default.fileExists(atPath: directory.path) ? .failed : .nothingToRemove
+            }
+        }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return .nothingToRemove
+        } catch {
+            return .failed
+        }
+        var reply: EraseAnalyticsReply = names.isEmpty ? .nothingToRemove : .removed
+        for name in names {
+            do {
+                try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            } catch CocoaError.fileNoSuchFile {
+            } catch {
+                reply = .failed
+            }
+        }
+        return reply
+    }
+
+    static func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
     public enum Event: Sendable, Equatable {
         case accepted
         case put(TunnelConfigCache.PutOutcome)
         case revoke(TunnelConfigCache.RevokeOutcome)
         case killSwitch(on: Bool, TunnelConfigCache.KillSwitchOutcome)
         case state(held: Bool)
+        case analytics(answered: Bool)
+        case eraseAnalytics(TunnelControl.AnalyticsErase?, TunnelControl.EraseAnalyticsReply)
     }
 
-    // MARK: The exit after a stop (P84 point 0)
-    //
-    // The provider process ends after every stop on macOS, as Proton's system extension and WireGuard's macOS
-    // provider do ("The system does not reliably reap provider processes"; WireGuard: Apple bug 32073323), so the
-    // next start, put or provider message lands on a fresh process. The record is a file, so nothing is lost.
-    // The exit comes `exitDelayAfterStop` after stopTunnel's completion handler (returning from it is what
-    // acknowledges the stop) and is skipped when a start arrived in between: a new tunnel in this process is
-    // never killed for the one that just stopped.
-    //
-    // WHAT COUNTS AS A START (T-MAC-26hb). P78j (2026-11-17) caught a server switch whose new start had its provider
-    // CREATED in the same millisecond as the exit fired, before that provider's startTunnel ran — the only place a
-    // start was noted — so the exit killed it and nesessionmanager sat in `Starting` with no provider until a Stop.
-    // A start is now noted at the three points it can be seen in this process, the earliest first:
-    //   • a cached PUT (TunnelControlService.put): every in-app Connect puts before it starts, and the put and the
-    //     exit both run on `queue`, so one comes wholly before the other. Either the put notes the start and the
-    //     exit is skipped, or the exit runs first, the put's connection is interrupted, the app sends it again on
-    //     a fresh connection (TunnelControlChannel's one retry), launchd starts a fresh process for it, and the
-    //     start lands there. No timing is guessed;
-    //   • the provider's INIT (PacketTunnelProvider.init): a start from anything but the app — on-demand, System
-    //     Settings — creates its provider before it calls startTunnel;
-    //   • startTunnel, as before.
-    // And the exit's check and the exit itself are one step under the counter's lock (exitUnlessStarted), so a note
-    // cannot land between them. What is left is a start that nesessionmanager has sent to this process and whose
-    // provider is not yet created when the exit runs: the time NE's own dispatch takes, not 500 ms.
     public static let exitDelayAfterStop: DispatchTimeInterval = .milliseconds(500)
+    public static let idleExitInterval: Duration = .seconds(30)
     public static let providerStarts = StartCounter()
 
+    public static func idleExitDue(tunnelRunning: Bool, requestsInFlight: Int, sinceLastRequest: Duration,
+                                   startPending: Bool) -> Bool {
+        !tunnelRunning && requestsInFlight == 0 && !startPending && sinceLastRequest >= idleExitInterval
+    }
+
+    public static func watchIdleExit(_ starts: StartCounter = providerStarts, exit: @escaping @Sendable () -> Void) {
+        let mark = starts.mark()
+        queue.asyncAfter(deadline: .now() + idleExitInterval / .seconds(1)) {
+            if !starts.exitIfIdle(since: mark, exit: exit) {
+                watchIdleExit(starts, exit: exit)
+            }
+        }
+    }
+
     public final class StartCounter: @unchecked Sendable {
-        // @unchecked: the one mutable field is read and written only under `lock`.
         private let lock = NSLock()
         private var starts = 0
+        private var tunnels = 0
+        private var runningTunnel: Int?
+        private var requestsInFlight = 0
+        private var lastRequest: SuspendingClock.Instant
 
-        public init() {}
+        public init(now: SuspendingClock.Instant = .now) {
+            lastRequest = now
+        }
 
-        // A start is on its way in this process: a cached put, the provider's init, startTunnel.
         public func noteStart() {
             lock.lock(); starts += 1; lock.unlock()
         }
 
-        // stopTunnel: where the count stood when this stop completed.
+        public func tunnelBegins() -> Int {
+            lock.lock(); defer { lock.unlock() }
+            tunnels += 1
+            runningTunnel = tunnels
+            return tunnels
+        }
+
+        public func tunnelEnds(_ tunnel: Int?) {
+            lock.lock(); defer { lock.unlock() }
+            if let tunnel, runningTunnel == tunnel { runningTunnel = nil }
+        }
+
+        public func requestBegins() {
+            lock.lock(); requestsInFlight += 1; lock.unlock()
+        }
+
+        public func requestEnds(now: SuspendingClock.Instant = .now) {
+            lock.lock(); defer { lock.unlock() }
+            requestsInFlight -= 1
+            lastRequest = now
+        }
+
+        @discardableResult
+        public func exitIfIdle(since mark: Int, now: SuspendingClock.Instant = .now, exit: () -> Void) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard TunnelControl.idleExitDue(tunnelRunning: runningTunnel != nil, requestsInFlight: requestsInFlight,
+                                            sinceLastRequest: now - lastRequest, startPending: starts != mark)
+            else { return false }
+            exit()
+            return true
+        }
+
         public func mark() -> Int {
             lock.lock(); defer { lock.unlock() }
             return starts
         }
 
-        // The exit's check: no start since `mark`.
         public func noStart(since mark: Int) -> Bool {
             lock.lock(); defer { lock.unlock() }
             return starts == mark
         }
 
-        // The exit after a stop: `exit` runs only when no start was noted since `mark`, and under the lock, so no
-        // note lands between the check and the exit. Answers whether it ran (it never returns in the extension,
-        // where `exit` ends the process).
         @discardableResult
         public func exitUnlessStarted(since mark: Int, exit: () -> Void) -> Bool {
             lock.lock(); defer { lock.unlock() }
@@ -282,9 +364,6 @@ public nonisolated enum TunnelControl {
     }
 }
 
-// MARK: - The extension's side
-
-// One per accepted connection: the requests of one client, bound to that client's uid.
 public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     private let caller: uid_t
     private let container: URL?
@@ -300,13 +379,15 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     }
 
     public func put(config: Data, killSwitch: Bool, account: Data, reply: @escaping (Int) -> Void) {
-        // T-MAC-26hb: a cached put is a Connect whose start follows, noted on `queue` with the write, so the exit a
-        // stop scheduled (on the same queue) either ran before this put or sees the note (StartCounter's WHAT COUNTS
-        // AS A START). A refused put starts nothing, so it notes nothing.
+        starts.requestBegins()
+        defer { starts.requestEnds() }
         let outcome = TunnelControl.queue.sync {
             let outcome = TunnelConfigCache.acceptPut(config: config, killSwitch: killSwitch, account: account,
                                                       putter: caller, container: container)
-            if outcome == .cached { starts.noteStart() }
+            if outcome == .cached {
+                starts.noteStart()
+                TunnelControl.clearDeletionMark(user: caller, account: account, container: container)
+            }
             return outcome
         }
         report(.put(outcome))
@@ -314,6 +395,8 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     }
 
     public func revoke(reply: @escaping (Int) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
         let outcome = TunnelControl.queue.sync {
             TunnelConfigCache.acceptRevoke(caller: caller, container: container)
         }
@@ -322,6 +405,8 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     }
 
     public func setKillSwitch(on: Bool, reply: @escaping (Int) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
         let outcome = TunnelControl.queue.sync {
             TunnelConfigCache.acceptKillSwitch(on, container: container)
         }
@@ -330,16 +415,41 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     }
 
     public func state(reply: @escaping (Bool, Data?, Bool) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
         let state = TunnelControl.queue.sync {
             TunnelConfigCache.state(caller: caller, container: container)
         }
         report(.state(held: state.held))
         reply(state.held, state.account, state.putByCaller)
     }
+
+    public func analytics(account: Data, reply: @escaping (Data?) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
+        let document = TunnelControl.queue.sync {
+            TunnelControl.analyticsDocument(user: caller, account: account, container: container)
+        }
+        report(.analytics(answered: document != nil))
+        reply(document)
+    }
+
+    public func eraseAnalytics(account: Data, kind: Int, reply: @escaping (Int) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
+        guard let kind = TunnelControl.AnalyticsErase(rawValue: kind) else {
+            report(.eraseAnalytics(nil, .failed))
+            reply(TunnelControl.EraseAnalyticsReply.failed.rawValue)
+            return
+        }
+        let outcome = TunnelControl.queue.sync {
+            TunnelControl.eraseAnalytics(user: caller, account: account, kind: kind, container: container)
+        }
+        report(.eraseAnalytics(kind, outcome))
+        reply(outcome.rawValue)
+    }
 }
 
-// Configures each connection the listener's requirement let through: the interface, and a service bound to the
-// peer's uid.
 public final class TunnelControlListenerDelegate: NSObject, NSXPCListenerDelegate, Sendable {
     private let container: URL?
     private let report: @Sendable (TunnelControl.Event) -> Void
@@ -360,9 +470,6 @@ public final class TunnelControlListenerDelegate: NSObject, NSXPCListenerDelegat
     }
 }
 
-// The listener and its delegate (NSXPCListener holds its delegate weakly), with the client requirement set
-// before anything can connect. The extension makes one on its Mach service (MorkeTunnelMac/main.swift); the
-// tests make anonymous ones.
 public final class TunnelControlListener {
     public let listener: NSXPCListener
     private let delegate: TunnelControlListenerDelegate
@@ -379,7 +486,6 @@ public final class TunnelControlListener {
         listener.delegate = delegate
     }
 
-    // The extension's: its NEMachServiceName, our app only.
     public static func machService(report: @escaping @Sendable (TunnelControl.Event) -> Void) -> TunnelControlListener {
         TunnelControlListener(
             listener: NSXPCListener(machServiceName: TunnelControl.machServiceName),
