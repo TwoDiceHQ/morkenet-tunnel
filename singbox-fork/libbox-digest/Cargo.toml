@@ -1,0 +1,13 @@
+[package]
+name = "libbox-digest"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+description = "The canonical SHA-256 of a Libbox static library: archive member dates blanked, symbol-index padding zeroed"
+publish = false
+
+[dependencies]
+sha2 = { version = "=0.11.3", default-features = false }
+
+[workspace]

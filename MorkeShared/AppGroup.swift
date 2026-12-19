@@ -434,7 +434,103 @@ public nonisolated enum AppGroup {
         return fingerprintMatches(key) ? .admits : .keyMismatch
     }
     #endif
+    #if os(tvOS)
+
+    private static let tvCredentialBindingName = "tv-credential-binding"
+
+    private static let tvCredentialBindingTag = Data("morke.tv.credential-binding.v1".utf8)
+
+    private static func credentialBinding(of credential: String) -> Data {
+        var hashed = tvCredentialBindingTag
+        hashed.append(Data(credential.utf8))
+        return tvCredentialBindingTag + Data(SHA256.hash(data: hashed))
+    }
+
+    @discardableResult
+    public static func writeTVCredentialBinding(for credential: String, container: URL? = nil) -> Bool {
+        guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
+        do {
+            try credentialBinding(of: credential)
+                .write(to: container.appendingPathComponent(tvCredentialBindingName), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public static func tvCredentialBindingMatches(_ credential: String, container: URL? = nil) -> Bool {
+        guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
+        guard let stored = try? Data(contentsOf: container.appendingPathComponent(tvCredentialBindingName)) else {
+            return false
+        }
+        return stored == credentialBinding(of: credential)
+    }
+
+    public static func clearTVCredentialBinding(container: URL? = nil) {
+        guard let container = container ?? defaultContainer() else { return }
+        try? FileManager.default.removeItem(at: container.appendingPathComponent(tvCredentialBindingName))
+    }
+
+    public enum TVStartGate: Equatable, Sendable {
+        case keyAdmits
+        case keyMismatch
+        case keyReadFailed(OSStatus?)
+        case credentialAdmits
+        case credentialAbsent
+        case credentialMismatch
+        case credentialReadFailed(OSStatus?)
+
+        public var admits: Bool {
+            self == .keyAdmits || self == .credentialAdmits
+        }
+    }
+
+    public static func tvStartGate(
+        loadKey: () throws -> String? = SharedKeychain.loadActivationKey,
+        keyMatches: (String) -> Bool = { iOSKeyFingerprintMatches($0) },
+        loadCredential: () throws -> String? = SharedKeychain.loadDeviceCredential,
+        credentialMatches: (String) -> Bool = { tvCredentialBindingMatches($0) }
+    ) -> TVStartGate {
+        switch activationKeyGate(loadKey: loadKey, fingerprintMatches: keyMatches) {
+        case .admits:
+            return .keyAdmits
+        case .keyMismatch:
+            return .keyMismatch
+        case .keyReadFailed(let status):
+            return .keyReadFailed(status)
+        case .keyAbsent:
+            break
+        }
+        let credential: String?
+        do {
+            credential = try loadCredential()
+        } catch SharedKeychainError.unexpectedStatus(let status) {
+            return .credentialReadFailed(status)
+        } catch {
+            return .credentialReadFailed(nil)
+        }
+        guard let credential, !credential.isEmpty else { return .credentialAbsent }
+        return credentialMatches(credential) ? .credentialAdmits : .credentialMismatch
+    }
+    #endif
     #if os(iOS)
+
+    private static let widgetGlassOffName = "widget-glass-off"
+
+    public static func setWidgetGlassOff(_ off: Bool, container: URL? = nil) {
+        guard let container = container ?? defaultContainer() else { return }
+        let url = container.appendingPathComponent(widgetGlassOffName)
+        if off {
+            try? Data().write(to: url, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    public static func isWidgetGlassOff(container: URL? = nil) -> Bool {
+        guard let container = container ?? defaultContainer() else { return false }
+        return FileManager.default.fileExists(atPath: container.appendingPathComponent(widgetGlassOffName).path)
+    }
 
     private static let refusedRuleSetsName = "ruleset-refused.json"
 

@@ -369,11 +369,4 @@ public nonisolated enum TunnelConfigCache {
             .flatMap { $0.domain == NSPOSIXErrorDomain ? Int32($0.code) : nil }
     }
 }
-
-extension TunnelConfigCache.ReadOutcome {
-    var ran: Bool {
-        if case .config = self { return true }
-        return false
-    }
-}
 #endif

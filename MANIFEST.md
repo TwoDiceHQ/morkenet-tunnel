@@ -58,7 +58,7 @@ cannot be generated or installed, so they are inside the definition.
 
 ---
 
-## Resolved list — 2026-12-09
+## Resolved list — 2026-12-16
 
 Left column is the path **in this repository**. `MorkeShared/` is published flat;
 in the Morke tree it lives at `MorkeKit/Sources/MorkeShared/`. The macOS
@@ -66,16 +66,17 @@ in the Morke tree it lives at `MorkeKit/Sources/MorkeShared/`. The macOS
 tree it lives at `Config/MorkeTunnel-macOS-Info.plist` (block B). Nothing else is
 remapped.
 
-**34 files in all:** 21 in block A, 5 in B and 8 in D; block C is a dated record and lists none
+**37 files in all:** 21 in block A, 5 in B and 11 in D; block C is a dated record and lists none
 (`MorkeTunnelMac/main.swift` joined A and C's two files moved to B on 2026-11-23; `singbox-fork/licences.py`
-joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeShared/` files joined A between
+joined D on 2026-09-23, P3, and left it on 2026-12-15, P323; the five files of `singbox-fork/libbox-digest/` replaced `singbox-fork/libbox-digest.py` in D
+on 2026-12-15; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeShared/` files joined A between
 2026-10-06 and 2026-11-17).
 
 ### A. Compiled into the extension — GPLv3 § 5(c)
 
 | Published path | SHA-256 | Lines |
 |---|---|---|
-| `MorkeTunnel/PacketTunnelProvider.swift` | `53b63f32…80de48` | 375 |
+| `MorkeTunnel/PacketTunnelProvider.swift` | `c55ad897…57c375` | 402 |
 | `MorkeTunnel/SingBoxTunnel.swift` | `78d78c3d…9f19e4` | 198 |
 | `MorkeTunnel/TunnelAnalytics.swift` | `315f7088…7efb90` | 304 |
 | `MorkeTunnel/ExtensionPlatformInterface.m` | `e41f986f…a2c417` | 631 |
@@ -85,19 +86,19 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 | `MorkeTunnel/MorkeTunnel-Bridging-Header.h` | `26500584…a6960a` | 26 |
 | `MorkeTunnelMac/main.swift` | `8281af5d…49d6eb` | 71 |
 | `MorkeShared/AnalyticsLedger.swift` | `fe47b488…0cf98b` | 699 |
-| `MorkeShared/AppGroup.swift` | `191ec783…914cda` | 470 |
+| `MorkeShared/AppGroup.swift` | `ee235a63…d51113` | 566 |
 | `MorkeShared/MorkeLog.swift` | `bf367528…a7770c` | 45 |
-| `MorkeShared/SharedKeychain.swift` | `4f7dd68b…2adc6b` | 216 |
+| `MorkeShared/SharedKeychain.swift` | `5af9c25a…f9512d` | 222 |
 | `MorkeShared/SingBoxConfig.swift` | `da56c239…210b97` | 49 |
-| `MorkeShared/SingBoxConfigStrip.swift` | `bd6707a0…82d6ae` | 119 |
+| `MorkeShared/SingBoxConfigStrip.swift` | `49287270…336c27` | 119 |
 | `MorkeShared/SingBoxGVisorStack.swift` | `82ac8e43…884d30` | 78 |
-| `MorkeShared/TunnelConfigCache.swift` | `1985fd45…38341d` | 379 |
+| `MorkeShared/TunnelConfigCache.swift` | `1ad2937d…a423f8` | 372 |
 | `MorkeShared/TunnelControl.swift` | `d561ad34…88e0e2` | 500 |
-| `MorkeShared/TunnelDiagnostics.swift` | `d6ceaae9…ee3c79` | 134 |
+| `MorkeShared/TunnelDiagnostics.swift` | `9906bf55…d5b3bb` | 134 |
 | `MorkeShared/TunnelExtensionConstants.swift` | `5f59f0dc…4e23f6` | 51 |
 | `MorkeShared/VPNSurfaceState.swift` | `a35a1f77…5b7983` | 125 |
 
-**21 files, 4 684 lines.**
+**21 files, 4 806 lines.**
 
 **Which extension compiles what.** The iOS extension compiles every source file in
 `MorkeTunnel/`. The macOS system extension compiles `PacketTunnelProvider.swift`,
@@ -180,6 +181,15 @@ joined D on 2026-09-23, P3; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeS
 > The export set is exactly the 26 rows of A and B. The safety sweep below finds only the plist DTD URLs, the
 > GPL notice URLs, the keychain's `kSecClassGenericPassword` and the analytics erase `token`, and no
 > `URLSession` (P263).
+>
+> **Re-measured 2026-12-16 (27.2.1 (8), sing-box `v1.14.6` unchanged): 21 files, 4 806 lines.** That is 4 684
+> plus 122. Six rows of A changed: `AppGroup.swift` (+96, P279 and P341), `PacketTunnelProvider.swift` (+27,
+> P341), `SharedKeychain.swift` (+6, P341), `TunnelConfigCache.swift` (−7, P327), and `SingBoxConfigStrip.swift` and
+> `TunnelDiagnostics.swift` (same length, P346) (`git log 4c89bbdc..` on the perimeter). No file joined or left the
+> perimeter, the two extension targets' sources, frameworks and packages are unchanged in the project, no `import`,
+> `#import`, `#include` or `@import` line changed, and every licence notice is the 27.2.0 notice byte for byte, so the
+> notices are still 680 lines and the code without them is 4 806 − 680 = **4 126** lines. Block B and the
+> `singbox-fork/` digests of D match. The export set is exactly the 26 rows of A and B (P353).
 
 **One system framework joined the extension's links, and the rule adds no file
 for it.** `PacketTunnelProvider.swift` now imports Apple's `WidgetKit`, so that a
@@ -243,7 +253,8 @@ names that source; it was applied after the fact, on 2026-11-23.
 ### D. Authored for this repository
 
 `LICENSE` · `COPYING-SCOPE.md` · `README.md` · `BUILD.md` · `MANIFEST.md` ·
-`singbox-fork/0001-morke-trim.patch` · `singbox-fork/libbox-digest.py` · `singbox-fork/licences.py`
+`singbox-fork/0001-morke-trim.patch` · `singbox-fork/libbox-digest/` (`.gitignore`, `Cargo.toml`, `Cargo.lock`,
+`src/lib.rs`, `src/main.rs`)
 
 Not exported from the Morke tree; written for publication. `LICENSE` is the
 verbatim GNU GPL v3 text and **nothing else** — the scope notice that used to
@@ -271,11 +282,18 @@ source exactly (re-derived 2026-12-01; the bases it replaces were `v1.14.4`,
 | File | SHA-256 |
 |---|---|
 | `singbox-fork/0001-morke-trim.patch` | `e94e8ba87f3cee849f011ff19c22c72d2ba7f07eeedfe15749f33be5f70fbc4b` |
-| `singbox-fork/libbox-digest.py` | `7b14008f591df315c857adf3f2a55718ea679d96a1c016059d47e74f602167ff` |
-| `singbox-fork/licences.py` | `af75330f38dfd05dcd0f98a69defb1297ccff391168834319a395e3003421f8c` |
+| `singbox-fork/libbox-digest/.gitignore` | `306fd52e74fca6746e12acc750f232de15e71da917756a1270d74c91f5eb7368` |
+| `singbox-fork/libbox-digest/Cargo.lock` | `e0bb5cfe64d43ac0dd3ff39f59a627411b7058aa3a83c3ca2ef9a0172e4c163d` |
+| `singbox-fork/libbox-digest/Cargo.toml` | `355fdbc6436d9115ea48ac3b51c60ffa22e8bf858b635434fe172aa5b46b7759` |
+| `singbox-fork/libbox-digest/src/lib.rs` | `5de9442970b52ba561d7f33426496994d88e1306abf05635e8368a7b26b4380c` |
+| `singbox-fork/libbox-digest/src/main.rs` | `074ee0de407685a2b01723d0b0ed05222a3bb791bc0640e23bd8fc3c5cb78ec9` |
 
-`libbox-digest.py` is the checker for [BUILD.md § 2.3](BUILD.md); it is stdlib
-only, makes no network call and writes nothing.
+`libbox-digest/` is the checker for [BUILD.md § 2.3](BUILD.md), a Rust crate on the standard library
+and `sha2`; it makes no network call and writes nothing. Its build writes `target/` beside it, which
+`.gitignore` keeps out of git and the verifying `find` below leaves out. Until 2026-12-15 the checker was
+`singbox-fork/libbox-digest.py` (`7b14008f…2167ff`). `singbox-fork/licences.py` (`ca172761…a6101`) left on 2026-12-15: the in-app list is generated in the Morke tree,
+and [README.md § Component licences](README.md#component-licences) says how to derive the linked set with the Go
+toolchain and system tools. This table was read again on 2026-12-15.
 
 ### E. Excluded, deliberately
 
@@ -297,7 +315,7 @@ Every file in blocks A and B, and the `singbox-fork/` files of D, in one command
 from the repository root:
 
 ```sh
-find MorkeTunnel MorkeShared MorkeTunnelMac macOS singbox-fork -type f ! -name '.DS_Store' -print0 \
+find MorkeTunnel MorkeShared MorkeTunnelMac macOS singbox-fork -type f ! -name '.DS_Store' ! -path '*/target/*' -print0 \
   | LC_ALL=C sort -z | xargs -0 shasum -a 256
 ```
 
@@ -330,6 +348,9 @@ cp Config/MorkeTunnel-macOS-Info.plist "$OUT/macOS/"
 cp publish/tunnel-source/{LICENSE,COPYING-SCOPE.md,README.md,BUILD.md,MANIFEST.md} "$OUT/"
 cp -R publish/tunnel-source/singbox-fork "$OUT/"
 ```
+
+The `cp -R` takes `singbox-fork/libbox-digest/target/` too if the checker was built in place in the
+Morke tree; remove that folder first (the tools build it into `tools/target/` instead).
 
 The first `find` is the rule expressed as a command: `MorkeTunnel/` is a
 file-system-synchronized Xcode group, so its contents and the iOS target's contents

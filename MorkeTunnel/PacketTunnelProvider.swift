@@ -64,7 +64,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #endif
         TunnelDiagnostics.record(.startRequested)
 
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
         switch AppGroup.activationKeyGate() {
         case .admits:
             break
@@ -82,6 +82,33 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         case .keyReadFailed(nil):
             log.error("startTunnel: failed — keychain read error")
+            refuseStart(.notAuthorized, completionHandler)
+            return
+        }
+        #elseif os(tvOS)
+        switch AppGroup.tvStartGate() {
+        case .keyAdmits:
+            break
+        case .credentialAdmits:
+            log.notice("startTunnel: admitted — no activation key, the device credential matches the installed configuration (T-TV-2)")
+        case .keyMismatch:
+            log.error("startTunnel: failed — activation key does not match the installed configuration")
+            refuseStart(.notAuthorized, completionHandler)
+            return
+        case .keyReadFailed:
+            log.error("startTunnel: failed — activation key keychain read error")
+            refuseStart(.notAuthorized, completionHandler)
+            return
+        case .credentialAbsent:
+            log.error("startTunnel: failed — no activation key and no device credential in Keychain (T-TV-2)")
+            refuseStart(.notAuthorized, completionHandler)
+            return
+        case .credentialMismatch:
+            log.error("startTunnel: failed — device credential does not match the installed configuration (T-TV-2)")
+            refuseStart(.notAuthorized, completionHandler)
+            return
+        case .credentialReadFailed:
+            log.error("startTunnel: failed — device credential keychain read error (T-TV-2)")
             refuseStart(.notAuthorized, completionHandler)
             return
         }

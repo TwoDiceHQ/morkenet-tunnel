@@ -174,30 +174,48 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 #    Runs: go run ./cmd/internal/build_libbox -target apple
 #    Takes a few minutes; downloads many Go modules on first run.
 make lib_apple
+mv Libbox.xcframework ../apple
 
-# 4. Place the output where the Xcode project expects it
-mv Libbox.xcframework <morke-tree>/Frameworks/Libbox.xcframework
+# 3a. Build the two tvOS slices from the same patched tree
+go run ./cmd/internal/build_libbox -target apple -platform tvos,tvossimulator
+mv Libbox.xcframework ../tvos
+
+# 4. Join the five slices into one xcframework
+xcodebuild -create-xcframework \
+  -framework ../apple/ios-arm64/Libbox.framework \
+  -framework ../apple/ios-arm64_x86_64-simulator/Libbox.framework \
+  -framework ../apple/macos-arm64_x86_64/Libbox.framework \
+  -framework ../tvos/tvos-arm64/Libbox.framework \
+  -framework ../tvos/tvos-arm64_x86_64-simulator/Libbox.framework \
+  -output ../Libbox.xcframework
+
+# 5. Place the output where the Xcode project expects it
+mv ../Libbox.xcframework <morke-tree>/Frameworks/Libbox.xcframework
 ```
+
+Step 3a runs `gomobile bind -target tvos,tvossimulator` with the tags of step 3
+and `-tvosversion=17.0`. Steps 3 and 3a move their output to `../sing-box-for-apple/`
+if that directory exists, so build where it does not. Step 4 neither rebuilds nor changes
+a slice: each `Libbox` file is copied as it is, so each slice keeps its digest.
 
 `gomobile` itself is BSD-3-Clause. Its licence governs the **tool**, not the
 sing-box code it wraps; the output is GPL-3.0-or-later like its input.
 
 ### 2.2 What it produces
 
-Three shipping slices. Upstream's `build_libbox` also emits `tvos-arm64` and
-`tvos-arm64_x86_64-simulator`; the patched default target leaves them out. The
-vendored `Libbox.xcframework` carries five slices since 2026-12-07: the two tvOS
-ones are built from the same patched tree through `build_libbox -platform
-tvos,tvossimulator` and joined to the three below unchanged, for the project's
-`Morke (tvOS)` and `MorkeTunnel (tvOS)` targets. No tvOS build has been released,
-so no shipped binary carries a tvOS slice; this kit covers the three below until a
-tvOS release adds the tvOS recipe and digests.
+Five slices. Steps 3 and 3a build them from the same patched tree: the patched
+default target leaves the two tvOS slices out, and step 3a builds them for the
+project's `Morke (tvOS)` and `MorkeTunnel (tvOS)` targets. The three iOS and macOS
+slices ship; no tvOS build has been released, so no shipped binary carries a tvOS
+slice.
 
 | Slice | `Libbox` (static library) |
 |---|---|
 | `ios-arm64` | 47 700 456 bytes |
 | `ios-arm64_x86_64-simulator` | 92 953 376 bytes |
 | `macos-arm64_x86_64` | 90 389 104 bytes |
+| `tvos-arm64` (not shipped) | 47 694 664 bytes |
+| `tvos-arm64_x86_64-simulator` (not shipped) | 92 940 272 bytes |
 
 **The product is a static library.**
 `Libbox.xcframework/ios-arm64/Libbox.framework/Libbox` is an `ar` archive —
@@ -209,8 +227,8 @@ tvOS release adds the tvOS recipe and digests.
 Two builds of this source, from different directories and with separate Go build
 caches, produce `Libbox` files whose object members are byte-identical. They can
 differ in two places, both inside the `__.SYMDEF` symbol index that `libtool`
-writes at the head of each `ar` archive — one archive in the `ios-arm64` slice,
-one per architecture in the two universal slices:
+writes at the head of each `ar` archive — one archive in each device slice,
+one per architecture in each universal slice:
 
 - the ASCII mtime in the index's member header, which `libtool` stamps with the
   build time;
@@ -220,13 +238,21 @@ one per architecture in the two universal slices:
 
 Blank the member mtimes and zero that pad, and the digest is stable.
 
-`singbox-fork/libbox-digest.py` does exactly that and nothing else — 79 lines,
-stdlib only, no network, readable in a minute:
+The checker in `singbox-fork/libbox-digest/` does exactly that and nothing else. It
+is a Rust crate: 269 lines in `src/lib.rs` before its tests, 27 in `src/main.rs`, the
+standard library and `sha2` only, and `Cargo.lock` pins `sha2` and the crates it
+brings. It hashes with the processor's SHA-256 instructions where it has them. It
+needs Rust 1.88 or later; the build downloads those crates from crates.io once, and
+the checker itself makes no network call and writes nothing:
 
 ```sh
-python3 singbox-fork/libbox-digest.py \
+cargo build --release --locked --manifest-path singbox-fork/libbox-digest/Cargo.toml
+singbox-fork/libbox-digest/target/release/libbox-digest \
   Libbox.xcframework/*/Libbox.framework/Versions/A/Libbox
 ```
+
+It prints one line per slice: the canonical digest, then the path; it stops with exit 1 at the first file it cannot
+read or parse.
 
 Expected, for the engine shipped with this tag:
 
@@ -235,9 +261,16 @@ Expected, for the engine shipped with this tag:
 | `ios-arm64` | `3ac73e7f249f38429487ebb364cb47cee8b563070badb71ff24de233e8fe9029` |
 | `ios-arm64_x86_64-simulator` | `adcd81b8294457256936224558e49d84d548a46eed6748a9ea44fc2d9b465c10` |
 | `macos-arm64_x86_64` | `4315f01150ae6f75e23101954604968d216646d0218386eac1a0bd4f901e6998` |
+| `tvos-arm64` (not shipped) | `83d20549e0945d57e1e24ab1b11e7a1fa60656f038b0a0af3736bc10f8d549a9` |
+| `tvos-arm64_x86_64-simulator` (not shipped) | `4fb7c0235f7ae7824a8974d9da366cc961857b80d56ce8f53301be77b81efaa4` |
 
-Measured on two builds from two fresh fetches of the commit, in separate directories with
-separate Go build caches (2026-12-01). The previous engine, `1.14.4-morke.1`, was
+The three shipping slices were measured on two builds from two fresh fetches of the commit, in separate directories with
+separate Go build caches (2026-12-01). The two tvOS slices come from one build (2026-12-07), so their
+reproducibility is not confirmed.
+
+Until 2026-12-15 the checker was `singbox-fork/libbox-digest.py`, 79 lines of Python. The
+crate blanks the same bytes and printed the same five digests as the script for the vendored
+engine (2026-12-15); the older engines below were not measured again with it. The previous engine, `1.14.4-morke.1`, was
 `90c1a094…c4c5` · `91f0957a…f729` · `c43d25ef…8085`; before it `1.14.1-morke.2` was
 `4a3a7fcf…358b` · `e2aa6512…6b37` · `c5f40142…629e`.
 

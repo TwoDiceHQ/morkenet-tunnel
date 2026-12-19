@@ -44,8 +44,8 @@ public nonisolated enum SingBoxConfigStrip {
     public static let directTag = "direct"
 
     public static var defaultCachePath: String {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: AppGroup.appGroupID)?
+        (AppGroup.containerOverride ?? FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: AppGroup.appGroupID))?
             .appendingPathComponent("cache.db")
             .path ?? ""
     }

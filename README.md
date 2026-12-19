@@ -49,7 +49,7 @@ that is dual-licensed, and why an automatic detector may label this repository
 | `COPYING-SCOPE.md` | what that licence covers and what it does not: the perimeter, the dual-licensed module, the sing-box naming term, and the `-only` / `-or-later` label question |
 | `BUILD.md` | how to build libbox from the pinned tag **plus our patch**, how to verify the result to the byte, and the extension's complete build configuration |
 | `MANIFEST.md` | the rule that decides what belongs in this repository, and the resolved file list with digests |
-| `singbox-fork/` | our modification to sing-box, as a patch against the upstream tag, plus the digest checker BUILD.md § 2.3 uses |
+| `singbox-fork/` | our modification to sing-box, as a patch against the upstream tag, plus the digest checker BUILD.md § 2.3 builds and runs (`libbox-digest/`, a Rust crate) |
 
 ## What is *not* here, and why
 
@@ -115,8 +115,29 @@ The right-hand column is a fact about *this* build, measured on the `ios-arm64`
 and `macos-arm64_x86_64` slices as occurrences of each module's import path and as
 defined symbols: zero means the module is not in the binary. Since `v1.14.4-morke.1`
 the two slices link the same 40 modules. It is **not** a licence claim. The in-app
-list is generated from the same linked set (`singbox-fork/licences.py`), so a
-component marked *not linked* is not on it. Listing a notice for code that is not present costs a reader nothing;
+list is generated from that build's `go list -deps` set, so a component marked
+*not linked* is not on it. A reader can derive that set with the Go toolchain and
+system tools, in the patched tree of [BUILD.md](BUILD.md) § 2, with the iOS tags that
+`cmd/internal/build_libbox/main.go` appends to `sharedTags`, `darwinTags` and
+`notMemcTags`:
+
+```sh
+GOOS=ios GOARCH=arm64 CGO_ENABLED=1 GOFLAGS=-mod=readonly GOWORK=off \
+  go list -deps -tags "<those tags, comma-separated>" \
+  -f '{{with .Module}}{{with .Replace}}{{.Path}} {{.Dir}}{{else}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
+  ./experimental/libbox | sort -u
+```
+
+Each line is a module and its directory; its notices are the top-level files
+there named `LICENSE`, `LICENCE`, `COPYING` or `NOTICE`, in any case, alone or
+followed by `.`, `_` or `-` and a suffix. Two more are
+linked: the gobind glue (`go list -m -f '{{.Dir}}' github.com/sagernet/gomobile`)
+and the Go standard library (`$(go env GOROOT)/LICENSE`, or the folder above it in a
+Homebrew Go). Whether a module is in a built slice (a count of lines, not of
+occurrences; the bracket keeps `sing` from matching `sing-box`):
+`strings -a Libbox.xcframework/ios-arm64/Libbox.framework/Libbox | grep -cE '<module path>([^A-Za-z0-9_-]|$)'`.
+
+Listing a notice for code that is not present costs a reader nothing;
 the error § 4 does not forgive is the opposite one, a linked component with no
 notice.
 
@@ -150,13 +171,13 @@ What *can* be checked independently, and is worth more than a promise:
 1. **The libbox artefact, and this one is exact.** Fetch commit
    `a713aee3058f97f3facc98e85244a3e73c82dca1` (tag `v1.14.6`), apply
    `singbox-fork/0001-morke-trim.patch`, build by the recipe in `BUILD.md § 2`,
-   and run `singbox-fork/libbox-digest.py` over the result. It should print the
-   digests in `BUILD.md § 2.3`, byte for byte. We have run that comparison across
+   and run the checker in `singbox-fork/libbox-digest/` over the result (BUILD.md § 2.3
+   builds it). It should print the digests in `BUILD.md § 2.3`, byte for byte. We have run that comparison across
    two builds from different directories with separate Go build caches: every
    object member of the `Libbox` static libraries came out **identical**, and
    the only differing bytes sat in each `ar` symbol index — the ASCII timestamp
    `libtool` stamps into its header, and the alignment pad after its last symbol
-   name, which `libtool` leaves uninitialised. The digest script blanks the first
+   name, which `libtool` leaves uninitialised. The checker blanks the first
    and zeroes the second (BUILD.md § 2.3 dates that correction). So this is not a "should roughly match": the engine half
    of the GPL claim is verifiable to the byte, without depending on anything we
    assert.

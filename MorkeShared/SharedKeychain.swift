@@ -158,6 +158,12 @@ public enum SharedKeychain {
     public nonisolated static func loadActivationKey() throws -> String? {
         try loadString(service: service, account: activationKeyAccount, accessGroup: accessGroup)
     }
+    #if os(tvOS)
+
+    public nonisolated static func loadDeviceCredential() throws -> String? {
+        try loadString(service: service, account: deviceCredentialAccount, accessGroup: accessGroup)
+    }
+    #endif
 
     #if os(iOS) || os(tvOS)
 

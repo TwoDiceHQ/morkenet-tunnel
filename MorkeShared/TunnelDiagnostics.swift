@@ -83,7 +83,7 @@ public nonisolated enum TunnelDiagnostics {
     private static let ringName = "diagnostic-events"
 
     private static func defaultContainer() -> URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.appGroupID)
+        AppGroup.containerOverride ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.appGroupID)
     }
 
     public static func record(_ event: Event, detail: Int? = nil, container: URL? = nil) {
