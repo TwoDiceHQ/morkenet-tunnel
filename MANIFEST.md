@@ -206,7 +206,7 @@ still links `MorkeShared` and `Libbox.xcframework` and nothing else of ours.
 
 | Published path | SHA-256 | Lines |
 |---|---|---|
-| `MorkeTunnel/Info.plist` | `c63f1779…35fa02` | 31 |
+| `MorkeTunnel/Info.plist` | `c663970e…c74c89` | 35 |
 | `MorkeTunnel/MorkeTunnel.entitlements` | `9f4f660b…28e1ec` | 18 |
 | `MorkeTunnel/PrivacyInfo.xcprivacy` | `1c7065bb…493d30` | 34 |
 | `MorkeTunnel/MorkeTunnel-macOS.entitlements` | `dcd15a4e…4fb438` | 24 |
