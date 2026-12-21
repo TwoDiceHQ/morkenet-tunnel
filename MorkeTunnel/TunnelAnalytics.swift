@@ -211,6 +211,8 @@ final class EngineStatusSubscription: NSObject, LibboxCommandClientHandlerProtoc
 
     static let statusInterval: Int64 = 10 * 1_000_000_000
 
+    static let commandServerListening = OSAllocatedUnfairLock(initialState: true)
+
     private enum Connection { case idle, dialing, connected, closeRequested, closed }
 
     private let latest = OSAllocatedUnfairLock<Totals?>(initialState: nil)
@@ -221,6 +223,10 @@ final class EngineStatusSubscription: NSObject, LibboxCommandClientHandlerProtoc
     var totals: Totals? { latest.withLock { $0 } }
 
     func open() {
+        guard Self.commandServerListening.withLock({ $0 }) else {
+            log.notice("analytics: no command server this session, traffic unmeasured")
+            return
+        }
         let options = LibboxCommandClientOptions()
         options.addCommand(LibboxCommandStatus)
         options.statusInterval = Self.statusInterval

@@ -93,13 +93,13 @@ extension AppGroup {
     private static let vpnSurfaceStateName = "vpn-surface-state.json"
 
     private static func vpnSurfaceStateURL(_ container: URL) -> URL {
-        container.appendingPathComponent(vpnSurfaceStateName)
+        fileURL(vpnSurfaceStateName, in: container)
     }
 
     public static func writeVPNSurfaceState(_ state: VPNSurfaceState, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
         guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: vpnSurfaceStateURL(container), options: .atomic)
+        try? data.write(to: preparedFileURL(vpnSurfaceStateName, in: container), options: .atomic)
     }
 
     public static func readVPNSurfaceState(container: URL? = nil) -> VPNSurfaceState? {

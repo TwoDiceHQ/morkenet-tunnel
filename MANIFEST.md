@@ -76,29 +76,29 @@ on 2026-12-15; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeShared/` files
 
 | Published path | SHA-256 | Lines |
 |---|---|---|
-| `MorkeTunnel/PacketTunnelProvider.swift` | `c55ad897…57c375` | 402 |
-| `MorkeTunnel/SingBoxTunnel.swift` | `78d78c3d…9f19e4` | 198 |
-| `MorkeTunnel/TunnelAnalytics.swift` | `315f7088…7efb90` | 304 |
+| `MorkeTunnel/PacketTunnelProvider.swift` | `2252dc69…c5ce34` | 405 |
+| `MorkeTunnel/SingBoxTunnel.swift` | `120de158…5be4ec` | 216 |
+| `MorkeTunnel/TunnelAnalytics.swift` | `205ce77f…871b26` | 310 |
 | `MorkeTunnel/ExtensionPlatformInterface.m` | `e41f986f…a2c417` | 631 |
 | `MorkeTunnel/ExtensionPlatformInterface.h` | `c25aa6b5…c24460` | 47 |
 | `MorkeTunnel/MorkeTunnelNetHelpers.c` | `64a579c9…f3b674` | 105 |
 | `MorkeTunnel/MorkeTunnelNetHelpers.h` | `c26def06…20ee1d` | 62 |
 | `MorkeTunnel/MorkeTunnel-Bridging-Header.h` | `26500584…a6960a` | 26 |
 | `MorkeTunnelMac/main.swift` | `8281af5d…49d6eb` | 71 |
-| `MorkeShared/AnalyticsLedger.swift` | `fe47b488…0cf98b` | 699 |
-| `MorkeShared/AppGroup.swift` | `ee235a63…d51113` | 566 |
+| `MorkeShared/AnalyticsLedger.swift` | `4591918c…8f0213` | 699 |
+| `MorkeShared/AppGroup.swift` | `ef833a3f…41053f` | 601 |
 | `MorkeShared/MorkeLog.swift` | `bf367528…a7770c` | 45 |
 | `MorkeShared/SharedKeychain.swift` | `5af9c25a…f9512d` | 222 |
 | `MorkeShared/SingBoxConfig.swift` | `da56c239…210b97` | 49 |
-| `MorkeShared/SingBoxConfigStrip.swift` | `49287270…336c27` | 119 |
+| `MorkeShared/SingBoxConfigStrip.swift` | `19f6c8d5…7be500` | 119 |
 | `MorkeShared/SingBoxGVisorStack.swift` | `82ac8e43…884d30` | 78 |
 | `MorkeShared/TunnelConfigCache.swift` | `1ad2937d…a423f8` | 372 |
 | `MorkeShared/TunnelControl.swift` | `d561ad34…88e0e2` | 500 |
-| `MorkeShared/TunnelDiagnostics.swift` | `9906bf55…d5b3bb` | 134 |
+| `MorkeShared/TunnelDiagnostics.swift` | `36a11131…79b779` | 207 |
 | `MorkeShared/TunnelExtensionConstants.swift` | `5f59f0dc…4e23f6` | 51 |
-| `MorkeShared/VPNSurfaceState.swift` | `a35a1f77…5b7983` | 125 |
+| `MorkeShared/VPNSurfaceState.swift` | `8cf69ac3…33ef18` | 125 |
 
-**21 files, 4 806 lines.**
+**21 files, 4 941 lines.**
 
 **Which extension compiles what.** The iOS extension compiles every source file in
 `MorkeTunnel/`. The macOS system extension compiles `PacketTunnelProvider.swift`,

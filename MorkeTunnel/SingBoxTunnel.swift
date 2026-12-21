@@ -57,15 +57,20 @@ final class SingBoxTunnel: @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: "App Group container not found — check entitlements"])
         }
 
-        removeStaleConfigSnapshot(in: container)
+        let root = AppGroup.writableRoot(of: container)
+        removeStaleConfigSnapshot(in: root)
 #if os(macOS)
         Self.scrubWorkspace(in: container, phase: "start")
 #endif
 
+        let socket = AppGroup.engineSocketPlacement(of: container)
         let setupOpts = LibboxSetupOptions()
-        setupOpts.basePath    = container.path
-        setupOpts.workingPath = container.appendingPathComponent("Working").path
-        setupOpts.tempPath    = container.appendingPathComponent("Library/Caches").path
+        setupOpts.basePath    = socket.basePath
+        setupOpts.workingPath = root.appendingPathComponent("Working").path
+        setupOpts.tempPath    = root.appendingPathComponent("Library/Caches").path
+#if os(tvOS)
+        try? FileManager.default.createDirectory(atPath: setupOpts.tempPath, withIntermediateDirectories: true)
+#endif
 #if DEBUG
         setupOpts.logMaxLines = 3000
 #else
@@ -102,7 +107,20 @@ final class SingBoxTunnel: @unchecked Sendable {
         lock.lock()
         if stopped { lock.unlock(); return false }
         lock.unlock()
-        try server.start()
+        let listening = try TunnelDiagnostics.startCommandListener(container: container) {
+            if let directory = socket.workingDirectory {
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                guard FileManager.default.changeCurrentDirectoryPath(directory.path) else {
+                    throw NSError(domain: singBoxErrorDomain, code: 3,
+                                  userInfo: [NSLocalizedDescriptionKey: "Engine socket directory could not be entered"])
+                }
+            }
+            try server.start()
+        }
+        EngineStatusSubscription.commandServerListening.withLock { $0 = listening }
+        if !listening {
+            log.error("start: command server not listening, engine status off this session")
+        }
 
         lock.lock()
         if stopped { lock.unlock(); return false }

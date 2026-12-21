@@ -201,11 +201,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completion(nil)
             }
             do {
-                try box.start(configJSON: configJSON, provider: provider)
+                if try box.start(configJSON: configJSON, provider: provider) {
+                    TunnelDiagnostics.clearStartError()
+                }
                 cameUp(startedBytes: configData.count)
             } catch {
                 log.error("startTunnel: libbox start failed — \(error.localizedDescription, privacy: .public)")
                 TunnelDiagnostics.record(.startFailed)
+                TunnelDiagnostics.recordStartError(error)
                 #if os(iOS)
                 if let retry = Self.fullTunnelRetry(for: configData), box.discardFailedStart() {
                     log.notice("startTunnel: libbox refused the start with a local rule-set — retrying once without it (T-ROUTE-8)")

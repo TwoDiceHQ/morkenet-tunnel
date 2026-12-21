@@ -88,7 +88,7 @@ public nonisolated enum TunnelDiagnostics {
 
     public static func record(_ event: Event, detail: Int? = nil, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        let url = container.appendingPathComponent(ringName)
+        let url = AppGroup.preparedFileURL(ringName, in: container)
         var lines = (try? String(contentsOf: url, encoding: .utf8))?
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map(String.init) ?? []
@@ -112,14 +112,87 @@ public nonisolated enum TunnelDiagnostics {
         try? url.setResourceValues(values)
     }
 
+    private static let startErrorName = "last-start-error"
+
+    public static func recordStartError(_ error: Error, at date: Date = Date(), container: URL? = nil) {
+        #if os(tvOS)
+        writeErrorFile(startErrorName, error, at: date, container: container)
+        #endif
+    }
+
+    public static func clearStartError(container: URL? = nil) {
+        #if os(tvOS)
+        removeErrorFile(startErrorName, container: container)
+        #endif
+    }
+
+    private static let commandServerErrorName = "command-server-error"
+
+    public static func startCommandListener(
+        at date: Date = Date(),
+        container: URL? = nil,
+        _ start: () throws -> Void
+    ) rethrows -> Bool {
+        #if os(tvOS)
+        do {
+            try start()
+        } catch {
+            writeErrorFile(commandServerErrorName, error, at: date, container: container)
+            return false
+        }
+        removeErrorFile(commandServerErrorName, container: container)
+        return true
+        #else
+        try start()
+        return true
+        #endif
+    }
+
+    #if os(tvOS)
+    private static func writeErrorFile(_ name: String, _ error: Error, at date: Date, container: URL?) {
+        guard let container = container ?? defaultContainer() else { return }
+        let url = AppGroup.preparedFileURL(name, in: container)
+        guard (try? Data(startErrorText(error, at: date).utf8).write(to: url, options: .atomic)) != nil
+        else { return }
+        excludeFromBackup(url)
+    }
+
+    private static func removeErrorFile(_ name: String, container: URL?) {
+        guard let container = container ?? defaultContainer() else { return }
+        try? FileManager.default.removeItem(at: AppGroup.fileURL(name, in: container))
+    }
+    #endif
+
+    static func startErrorText(_ error: Error, at date: Date) -> String {
+        var lines = ["time \(date.timeIntervalSince1970) \(date.formatted(.iso8601))"]
+        appendErrorLines(error as NSError, depth: 0, to: &lines)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func appendErrorLines(_ error: NSError, depth: Int, to lines: inout [String]) {
+        let label = depth == 0 ? "error" : "underlying \(depth)"
+        lines.append("\(label) domain \(error.domain) code \(error.code) description \(error.localizedDescription)")
+        guard depth < 8 else { return }
+        var underlying: [NSError] = []
+        if let single = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            underlying.append(single)
+        }
+        if let multiple = error.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError] {
+            underlying.append(contentsOf: multiple)
+        }
+        for next in underlying {
+            appendErrorLines(next, depth: depth + 1, to: &lines)
+        }
+    }
+
     public static func clearEvents(container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        try? FileManager.default.removeItem(at: container.appendingPathComponent(ringName))
+        try? FileManager.default.removeItem(at: AppGroup.fileURL(ringName, in: container))
     }
 
     public static func readEvents(container: URL? = nil) -> [EventRecord] {
         guard let container = container ?? defaultContainer() else { return [] }
-        let url = container.appendingPathComponent(ringName)
+        let url = AppGroup.fileURL(ringName, in: container)
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return text.split(separator: "\n", omittingEmptySubsequences: true).compactMap { line in
             let parts = line.split(separator: " ", omittingEmptySubsequences: true)

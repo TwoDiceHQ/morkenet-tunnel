@@ -65,22 +65,58 @@ public nonisolated enum AppGroup {
 
     @TaskLocal public static var containerOverride: URL?
 
+    public static func writableRoot(of container: URL) -> URL {
+        #if os(tvOS)
+        container.appendingPathComponent("Library/Caches", isDirectory: true)
+        #else
+        container
+        #endif
+    }
+
+    public struct EngineSocketPlacement: Equatable, Sendable {
+        public var basePath: String
+        public var workingDirectory: URL?
+    }
+
+    public static func engineSocketPlacement(
+        of container: URL,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory
+    ) -> EngineSocketPlacement {
+        #if os(tvOS)
+        EngineSocketPlacement(basePath: ".", workingDirectory: temporaryDirectory)
+        #else
+        EngineSocketPlacement(basePath: writableRoot(of: container).path, workingDirectory: nil)
+        #endif
+    }
+
+    static func fileURL(_ name: String, in container: URL) -> URL {
+        writableRoot(of: container).appendingPathComponent(name)
+    }
+
+    static func preparedFileURL(_ name: String, in container: URL) -> URL {
+        #if os(tvOS)
+        if FileManager.default.fileExists(atPath: container.path) {
+            try? FileManager.default.createDirectory(at: writableRoot(of: container), withIntermediateDirectories: true)
+        }
+        #endif
+        return fileURL(name, in: container)
+    }
+
     private static let onDemandRearmPendingName = "on-demand-rearm-pending"
 
     public static func setOnDemandRearmPending(_ pending: Bool, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        let url = container.appendingPathComponent(onDemandRearmPendingName)
         if pending {
-            try? Data().write(to: url)
+            try? Data().write(to: preparedFileURL(onDemandRearmPendingName, in: container))
         } else {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: fileURL(onDemandRearmPendingName, in: container))
         }
     }
 
     public static func isOnDemandRearmPending(container: URL? = nil) -> Bool {
         guard let container = container ?? defaultContainer() else { return false }
         return FileManager.default.fileExists(
-            atPath: container.appendingPathComponent(onDemandRearmPendingName).path
+            atPath: fileURL(onDemandRearmPendingName, in: container).path
         )
     }
 
@@ -88,18 +124,17 @@ public nonisolated enum AppGroup {
 
     public static func setPendingSurfaceConnect(_ pending: Bool, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        let url = container.appendingPathComponent(pendingSurfaceConnectName)
         if pending {
-            try? Data().write(to: url)
+            try? Data().write(to: preparedFileURL(pendingSurfaceConnectName, in: container))
         } else {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: fileURL(pendingSurfaceConnectName, in: container))
         }
     }
 
     public static func isPendingSurfaceConnect(container: URL? = nil) -> Bool {
         guard let container = container ?? defaultContainer() else { return false }
         return FileManager.default.fileExists(
-            atPath: container.appendingPathComponent(pendingSurfaceConnectName).path
+            atPath: fileURL(pendingSurfaceConnectName, in: container).path
         )
     }
 
@@ -108,7 +143,7 @@ public nonisolated enum AppGroup {
         var failures: [(item: String, errno: Int?)] = []
         for item in ["Working", "Library/Caches", "cache.db", "configuration.json"] {
             do {
-                try FileManager.default.removeItem(at: container.appendingPathComponent(item))
+                try FileManager.default.removeItem(at: fileURL(item, in: container))
             } catch CocoaError.fileNoSuchFile {
             } catch {
                 let code = ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)
@@ -395,12 +430,12 @@ public nonisolated enum AppGroup {
 
     public static func writeIOSKeyFingerprint(for activationKey: String, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        try? fingerprint(of: activationKey).write(to: container.appendingPathComponent(iOSKeyFingerprintName))
+        try? fingerprint(of: activationKey).write(to: preparedFileURL(iOSKeyFingerprintName, in: container))
     }
 
     public static func iOSKeyFingerprintMatches(_ activationKey: String, container: URL? = nil) -> Bool {
         guard let container = container ?? defaultContainer() else { return false }
-        guard let stored = try? Data(contentsOf: container.appendingPathComponent(iOSKeyFingerprintName)) else {
+        guard let stored = try? Data(contentsOf: fileURL(iOSKeyFingerprintName, in: container)) else {
             return false
         }
         return stored == fingerprint(of: activationKey)
@@ -408,7 +443,7 @@ public nonisolated enum AppGroup {
 
     public static func clearIOSKeyFingerprint(container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        try? FileManager.default.removeItem(at: container.appendingPathComponent(iOSKeyFingerprintName))
+        try? FileManager.default.removeItem(at: fileURL(iOSKeyFingerprintName, in: container))
     }
 
     public enum ActivationKeyGate: Equatable, Sendable {
@@ -451,7 +486,7 @@ public nonisolated enum AppGroup {
         guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
         do {
             try credentialBinding(of: credential)
-                .write(to: container.appendingPathComponent(tvCredentialBindingName), options: .atomic)
+                .write(to: preparedFileURL(tvCredentialBindingName, in: container), options: .atomic)
             return true
         } catch {
             return false
@@ -460,7 +495,7 @@ public nonisolated enum AppGroup {
 
     public static func tvCredentialBindingMatches(_ credential: String, container: URL? = nil) -> Bool {
         guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
-        guard let stored = try? Data(contentsOf: container.appendingPathComponent(tvCredentialBindingName)) else {
+        guard let stored = try? Data(contentsOf: fileURL(tvCredentialBindingName, in: container)) else {
             return false
         }
         return stored == credentialBinding(of: credential)
@@ -468,7 +503,7 @@ public nonisolated enum AppGroup {
 
     public static func clearTVCredentialBinding(container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        try? FileManager.default.removeItem(at: container.appendingPathComponent(tvCredentialBindingName))
+        try? FileManager.default.removeItem(at: fileURL(tvCredentialBindingName, in: container))
     }
 
     public enum TVStartGate: Equatable, Sendable {

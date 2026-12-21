@@ -102,7 +102,7 @@ public nonisolated enum AnalyticsLedger {
     public static let pendingName = "pending"
 
     public static func analyticsDirectory(in appGroup: URL) -> URL {
-        appGroup
+        AppGroup.writableRoot(of: appGroup)
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Application Support", isDirectory: true)
             .appendingPathComponent("Analytics", isDirectory: true)
