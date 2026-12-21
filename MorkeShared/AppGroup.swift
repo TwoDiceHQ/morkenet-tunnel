@@ -430,12 +430,21 @@ public nonisolated enum AppGroup {
 
     public static func writeIOSKeyFingerprint(for activationKey: String, container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
+        #if os(tvOS)
+        writeStartGateValue(fingerprint(of: activationKey), named: iOSKeyFingerprintName, in: container)
+        #else
         try? fingerprint(of: activationKey).write(to: preparedFileURL(iOSKeyFingerprintName, in: container))
+        #endif
     }
 
     public static func iOSKeyFingerprintMatches(_ activationKey: String, container: URL? = nil) -> Bool {
         guard let container = container ?? defaultContainer() else { return false }
-        guard let stored = try? Data(contentsOf: fileURL(iOSKeyFingerprintName, in: container)) else {
+        #if os(tvOS)
+        let stored = storedStartGateValue(named: iOSKeyFingerprintName, in: container)
+        #else
+        let stored = try? Data(contentsOf: fileURL(iOSKeyFingerprintName, in: container))
+        #endif
+        guard let stored else {
             return false
         }
         return stored == fingerprint(of: activationKey)
@@ -443,7 +452,11 @@ public nonisolated enum AppGroup {
 
     public static func clearIOSKeyFingerprint(container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
+        #if os(tvOS)
+        removeStartGateValue(named: iOSKeyFingerprintName, in: container)
+        #else
         try? FileManager.default.removeItem(at: fileURL(iOSKeyFingerprintName, in: container))
+        #endif
     }
 
     public enum ActivationKeyGate: Equatable, Sendable {
@@ -484,18 +497,12 @@ public nonisolated enum AppGroup {
     @discardableResult
     public static func writeTVCredentialBinding(for credential: String, container: URL? = nil) -> Bool {
         guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
-        do {
-            try credentialBinding(of: credential)
-                .write(to: preparedFileURL(tvCredentialBindingName, in: container), options: .atomic)
-            return true
-        } catch {
-            return false
-        }
+        return writeStartGateValue(credentialBinding(of: credential), named: tvCredentialBindingName, in: container)
     }
 
     public static func tvCredentialBindingMatches(_ credential: String, container: URL? = nil) -> Bool {
         guard !credential.isEmpty, let container = container ?? defaultContainer() else { return false }
-        guard let stored = try? Data(contentsOf: fileURL(tvCredentialBindingName, in: container)) else {
+        guard let stored = storedStartGateValue(named: tvCredentialBindingName, in: container) else {
             return false
         }
         return stored == credentialBinding(of: credential)
@@ -503,7 +510,33 @@ public nonisolated enum AppGroup {
 
     public static func clearTVCredentialBinding(container: URL? = nil) {
         guard let container = container ?? defaultContainer() else { return }
-        try? FileManager.default.removeItem(at: fileURL(tvCredentialBindingName, in: container))
+        removeStartGateValue(named: tvCredentialBindingName, in: container)
+    }
+
+    public static func groupPreferences(of container: URL) -> UserDefaults? {
+        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+        if container.standardizedFileURL.path == group?.standardizedFileURL.path {
+            return UserDefaults(suiteName: appGroupID)
+        }
+        return UserDefaults(suiteName: container.appendingPathComponent("Library/Preferences/\(appGroupID)").path)
+    }
+
+    @discardableResult
+    private static func writeStartGateValue(_ value: Data, named name: String, in container: URL) -> Bool {
+        guard let preferences = groupPreferences(of: container) else { return false }
+        preferences.set(value, forKey: name)
+        try? FileManager.default.removeItem(at: fileURL(name, in: container))
+        return preferences.data(forKey: name) == value
+    }
+
+    private static func storedStartGateValue(named name: String, in container: URL) -> Data? {
+        groupPreferences(of: container)?.data(forKey: name)
+            ?? (try? Data(contentsOf: fileURL(name, in: container)))
+    }
+
+    private static func removeStartGateValue(named name: String, in container: URL) {
+        groupPreferences(of: container)?.removeObject(forKey: name)
+        try? FileManager.default.removeItem(at: fileURL(name, in: container))
     }
 
     public enum TVStartGate: Equatable, Sendable {

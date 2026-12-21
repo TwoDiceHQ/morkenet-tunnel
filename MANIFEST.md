@@ -86,7 +86,7 @@ on 2026-12-15; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeShared/` files
 | `MorkeTunnel/MorkeTunnel-Bridging-Header.h` | `26500584…a6960a` | 26 |
 | `MorkeTunnelMac/main.swift` | `8281af5d…49d6eb` | 71 |
 | `MorkeShared/AnalyticsLedger.swift` | `4591918c…8f0213` | 699 |
-| `MorkeShared/AppGroup.swift` | `ef833a3f…41053f` | 601 |
+| `MorkeShared/AppGroup.swift` | `b12a5d65…f0a96d` | 634 |
 | `MorkeShared/MorkeLog.swift` | `bf367528…a7770c` | 45 |
 | `MorkeShared/SharedKeychain.swift` | `5af9c25a…f9512d` | 222 |
 | `MorkeShared/SingBoxConfig.swift` | `da56c239…210b97` | 49 |
@@ -98,7 +98,7 @@ on 2026-12-15; `MorkeTunnel/TunnelAnalytics.swift` and five `MorkeShared/` files
 | `MorkeShared/TunnelExtensionConstants.swift` | `5f59f0dc…4e23f6` | 51 |
 | `MorkeShared/VPNSurfaceState.swift` | `8cf69ac3…33ef18` | 125 |
 
-**21 files, 4 941 lines.**
+**21 files, 4 974 lines.**
 
 **Which extension compiles what.** The iOS extension compiles every source file in
 `MorkeTunnel/`. The macOS system extension compiles `PacketTunnelProvider.swift`,
