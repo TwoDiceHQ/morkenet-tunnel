@@ -55,10 +55,6 @@ public nonisolated enum AppGroup {
 
     public static let configGenerationKey = "configGeneration"
 
-    public static func configGeneration(in dictionary: [String: Any]?) -> UUID? {
-        (dictionary?[configGenerationKey] as? String).flatMap(UUID.init(uuidString:))
-    }
-
     static func defaultContainer() -> URL? {
         containerOverride ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
     }
@@ -120,6 +116,45 @@ public nonisolated enum AppGroup {
         )
     }
 
+    public struct StoredConfigOrigin: Codable, Equatable, Sendable {
+        public var nodeId: Int
+        public var dnsPreset: String
+
+        public init(nodeId: Int, dnsPreset: String) {
+            self.nodeId = nodeId
+            self.dnsPreset = dnsPreset
+        }
+    }
+
+    private static let storedConfigOriginName = "stored-config-origin.json"
+
+    public static func setStoredConfigOrigin(_ origin: StoredConfigOrigin?, container: URL? = nil) {
+        guard let container = container ?? defaultContainer() else { return }
+        guard let origin, let data = try? JSONEncoder().encode(origin) else {
+            #if os(tvOS)
+            removeStartGateValue(named: storedConfigOriginName, in: container)
+            #else
+            try? FileManager.default.removeItem(at: fileURL(storedConfigOriginName, in: container))
+            #endif
+            return
+        }
+        #if os(tvOS)
+        writeStartGateValue(data, named: storedConfigOriginName, in: container)
+        #else
+        try? data.write(to: fileURL(storedConfigOriginName, in: container), options: .atomic)
+        #endif
+    }
+
+    public static func storedConfigOrigin(container: URL? = nil) -> StoredConfigOrigin? {
+        guard let container = container ?? defaultContainer() else { return nil }
+        #if os(tvOS)
+        let stored = storedStartGateValue(named: storedConfigOriginName, in: container)
+        #else
+        let stored = try? Data(contentsOf: fileURL(storedConfigOriginName, in: container))
+        #endif
+        return stored.flatMap { try? JSONDecoder().decode(StoredConfigOrigin.self, from: $0) }
+    }
+
     private static let pendingSurfaceConnectName = "surface-connect-pending"
 
     public static func setPendingSurfaceConnect(_ pending: Bool, container: URL? = nil) {
@@ -138,10 +173,40 @@ public nonisolated enum AppGroup {
         )
     }
 
+    private static let fullTunnelChosenName = "full-tunnel-chosen"
+
+    @discardableResult
+    public static func setFullTunnelChosen(_ chosen: Bool, container: URL? = nil) -> Bool {
+        guard let container = container ?? defaultContainer() else { return false }
+        guard isFullTunnelChosen(container: container) != chosen else { return true }
+        do {
+            if chosen {
+                try Data().write(to: preparedFileURL(fullTunnelChosenName, in: container), options: AnalyticsLedger.writeOptions)
+            } else {
+                try FileManager.default.removeItem(at: fileURL(fullTunnelChosenName, in: container))
+            }
+            return true
+        } catch {
+            return isFullTunnelChosen(container: container) == chosen
+        }
+    }
+
+    public static func isFullTunnelChosen(container: URL? = nil) -> Bool {
+        guard let container = container ?? defaultContainer() else { return false }
+        return FileManager.default.fileExists(atPath: fileURL(fullTunnelChosenName, in: container).path)
+    }
+
+    public static func fullTunnelConfig(insteadOf stored: Data, container: URL? = nil) throws -> Data? {
+        guard isFullTunnelChosen(container: container),
+              let stripped = try SingBoxConfigStrip.strip(SingBoxConfig(raw: stored)),
+              !stripped.ruleSetPaths.isEmpty else { return nil }
+        return stripped.config.raw
+    }
+
     @discardableResult
     public static func removeEngineWorkspace(in container: URL) -> [(item: String, errno: Int?)] {
         var failures: [(item: String, errno: Int?)] = []
-        for item in ["Working", "Library/Caches", "cache.db", "configuration.json"] {
+        for item in ["Working", "Library/Caches", "cache.db", "configuration.json", fullTunnelChosenName] {
             do {
                 try FileManager.default.removeItem(at: fileURL(item, in: container))
             } catch CocoaError.fileNoSuchFile {
@@ -433,7 +498,7 @@ public nonisolated enum AppGroup {
         #if os(tvOS)
         writeStartGateValue(fingerprint(of: activationKey), named: iOSKeyFingerprintName, in: container)
         #else
-        try? fingerprint(of: activationKey).write(to: preparedFileURL(iOSKeyFingerprintName, in: container))
+        try? fingerprint(of: activationKey).write(to: preparedFileURL(iOSKeyFingerprintName, in: container), options: .atomic)
         #endif
     }
 

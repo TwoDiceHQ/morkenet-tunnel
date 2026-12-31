@@ -1,9 +1,10 @@
 diff --git a/cmd/internal/build_libbox/main.go b/cmd/internal/build_libbox/main.go
-index 5b2d9e2..2e29e7a 100644
+index 5b2d9e2..c541ac0 100644
 --- a/cmd/internal/build_libbox/main.go
 +++ b/cmd/internal/build_libbox/main.go
-@@ -1,3 +1,18 @@
-+// Modified on 2026-09-23, 2026-11-14 and 2026-12-01 by Two Dice Ltd for the Morke VPN client.
+@@ -1,3 +1,19 @@
++// Modified on 2026-09-23, 2026-11-14, 2026-12-01 and 2026-12-24 by Two Dice Ltd for the Morke VPN
++// client.
 +//
 +// Changes from sing-box v1.14.6 (first made on v1.14.1 on 2026-09-23, re-derived on v1.14.4 on
 +// 2026-11-14 and on v1.14.6 on 2026-12-01):
@@ -21,17 +22,17 @@ index 5b2d9e2..2e29e7a 100644
  package main
  
  import (
-@@ -16,6 +31,9 @@ import (
+@@ -16,6 +32,9 @@ import (
  	"github.com/sagernet/sing/common/shell"
  )
  
 +// ForkVersion is stamped into constant.Version. Bump the suffix when the fork changes.
-+const ForkVersion = "1.14.6-morke.1"
++const ForkVersion = "1.14.6-morke.2"
 +
  var (
  	debugEnabled bool
  	target       string
-@@ -56,17 +74,38 @@ var (
+@@ -56,17 +75,38 @@ var (
  func init() {
  	sharedFlags = append(sharedFlags, "-trimpath")
  	sharedFlags = append(sharedFlags, "-buildvcs=false")
@@ -78,7 +79,7 @@ index 5b2d9e2..2e29e7a 100644
  	notMemcTags = append(notMemcTags, "with_low_memory")
  	debugTags = append(debugTags, "debug")
  }
-@@ -195,7 +234,9 @@ func buildApple() {
+@@ -195,7 +235,9 @@ func buildApple() {
  	} else if debugEnabled {
  		bindTarget = "ios"
  	} else {
@@ -89,6 +90,344 @@ index 5b2d9e2..2e29e7a 100644
  	}
  
  	args := []string{
+diff --git a/common/tls/reality_client.go b/common/tls/reality_client.go
+index ccb69aa..e2e2460 100644
+--- a/common/tls/reality_client.go
++++ b/common/tls/reality_client.go
+@@ -1,5 +1,15 @@
+ //go:build with_utls
+ 
++// Modified on 2026-12-24 by Two Dice Ltd for the Morke VPN client.
++//
++// Changes from sing-box v1.14.6: the client connection is built by newUTLSClientConn
++// (utls_chrome.go), and for the `chrome` fingerprint the visit after a failed proof carries the header
++// values and the HTTP/2 window and header list sizes of the same Chrome. The proof itself and every
++// other fingerprint are unchanged.
++//
++// This file is part of a modified copy of sing-box and remains under the GNU General Public
++// License version 3 or (at your option) any later version.
++
+ package tls
+ 
+ import (
+@@ -144,9 +154,12 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
+ 	uConfig.InsecureSkipVerify = true
+ 	uConfig.SessionTicketsDisabled = true
+ 	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
+-	uConn := utls.UClient(conn, uConfig, e.uClient.id)
++	uConn, err := newUTLSClientConn(conn, uConfig, e.uClient.id)
++	if err != nil {
++		return nil, err
++	}
+ 	verifier.UConn = uConn
+-	err := uConn.BuildHandshakeState()
++	err = uConn.BuildHandshakeState()
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -215,13 +228,20 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
+ 
+ func realityClientFallback(ctx context.Context, uConn net.Conn, serverName string, fingerprint utls.ClientHelloID) {
+ 	defer uConn.Close()
+-	client := &http.Client{
+-		Transport: &http2.Transport{
+-			DialTLSContext: func(ctx context.Context, network, addr string, config *tls.Config) (net.Conn, error) {
+-				return uConn, nil
+-			},
+-		},
++	transport := &http2.Transport{}
++	header := http.Header{"User-Agent": {fingerprint.Client}}
++	if fingerprint == chromeClientHelloID {
++		chromeTransport, err := chromeHTTP2Transport()
++		if err != nil {
++			return
++		}
++		transport = chromeTransport
++		header = chromeNavigationHeader()
++	}
++	transport.DialTLSContext = func(ctx context.Context, network, addr string, config *tls.Config) (net.Conn, error) {
++		return uConn, nil
+ 	}
++	client := &http.Client{Transport: transport}
+ 	serverAddress := M.ParseSocksaddrHostPort(serverName, 0)
+ 	host := serverAddress.AddrString()
+ 	if serverAddress.IsIPv6() {
+@@ -231,7 +251,7 @@ func realityClientFallback(ctx context.Context, uConn net.Conn, serverName strin
+ 	if err != nil {
+ 		return
+ 	}
+-	request.Header.Set("User-Agent", fingerprint.Client)
++	request.Header = header
+ 	request.AddCookie(&http.Cookie{Name: "padding", Value: strings.Repeat("0", mRand.Intn(32)+30)})
+ 	response, err := client.Do(request)
+ 	if err != nil {
+diff --git a/common/tls/utls_chrome.go b/common/tls/utls_chrome.go
+new file mode 100644
+index 0000000..403bb11
+--- /dev/null
++++ b/common/tls/utls_chrome.go
+@@ -0,0 +1,220 @@
++//go:build with_utls
++
++// Added on 2026-12-24 by Two Dice Ltd for the Morke VPN client, a modification of sing-box v1.14.6.
++//
++// The `chrome` fingerprint is the ClientHello of Chrome 159.0.8154.113, captured on 2026-12-24,
++// instead of the Chrome 133 of the pinned uTLS. For the visit that follows a failed REALITY proof
++// the file also holds the header values and the HTTP/2 window and header list sizes of the same
++// browser; the order of the headers, the priority and SETTINGS_MAX_FRAME_SIZE stay those of Go's
++// HTTP/2 library. utls_client.go and reality_client.go call it.
++//
++// Copyright (C) 2026 Two Dice Ltd
++//
++// This file is part of a modified copy of sing-box and is released under the GNU General Public
++// License version 3 or (at your option) any later version, the same terms as the work it is
++// added to.
++
++package tls
++
++import (
++	"crypto/rand"
++	"math/big"
++	"net"
++	"net/http"
++
++	utls "github.com/metacubex/utls"
++	"golang.org/x/net/http2"
++)
++
++var chromeClientHelloID = utls.ClientHelloID{Client: utls.HelloChrome_Auto.Client, Version: "159"}
++
++const (
++	chromeSignatureMLDSA44 utls.SignatureScheme = 0x0904
++	chromeSignatureMLDSA65 utls.SignatureScheme = 0x0905
++	chromeSignatureMLDSA87 utls.SignatureScheme = 0x0906
++
++	chromeExtensionTrustAnchors uint16 = 0xca34
++)
++
++var chromeTrustAnchorIDs = [][]byte{
++	{0x82, 0xdf, 0x13, 0x02, 0x01},
++	{0x82, 0xdf, 0x13, 0x02, 0x06},
++	{0x82, 0xdf, 0x13, 0x02, 0x0d},
++	{0x82, 0xdf, 0x13, 0x02, 0x0e},
++	{0x82, 0xdf, 0x13, 0x02, 0x0f},
++	{0x82, 0xdf, 0x13, 0x02, 0x12},
++	{0x82, 0xdf, 0x13, 0x02, 0x13},
++	{0x82, 0xdf, 0x13, 0x02, 0x14},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x07},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x08},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x09},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0a},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0b},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0c},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0d},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x12},
++	{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x13},
++	{0xd6, 0x79, 0x09, 0x01},
++	{0xd6, 0x79, 0x09, 0x04},
++	{0xd6, 0x79, 0x09, 0x05},
++	{0xd6, 0x79, 0x09, 0x06},
++	{0xd6, 0x79, 0x09, 0x07},
++	{0xd6, 0x79, 0x09, 0x08},
++	{0xd6, 0x79, 0x09, 0x0a},
++	{0xd6, 0x79, 0x09, 0x0b},
++	{0xd6, 0x79, 0x09, 0x0c},
++	{0xd6, 0x79, 0x09, 0x0d},
++	{0xd6, 0x79, 0x09, 0x0f},
++}
++
++func newUTLSClientConn(conn net.Conn, config *utls.Config, id utls.ClientHelloID) (*utls.UConn, error) {
++	if id != chromeClientHelloID {
++		return utls.UClient(conn, config, id), nil
++	}
++	spec, err := chromeClientHelloSpec()
++	if err != nil {
++		return nil, err
++	}
++	config.PreferSkipResumptionOnNilExtension = true
++	uConn := utls.UClient(conn, config, utls.HelloCustom)
++	err = uConn.ApplyPreset(spec)
++	if err != nil {
++		return nil, err
++	}
++	return uConn, nil
++}
++
++func chromeClientHelloSpec() (*utls.ClientHelloSpec, error) {
++	greaseIndex, err := chromeRandomIndex(16)
++	if err != nil {
++		return nil, err
++	}
++	shuffled := []utls.TLSExtension{
++		&utls.SNIExtension{},
++		&utls.ExtendedMasterSecretExtension{},
++		&utls.RenegotiationInfoExtension{Renegotiation: utls.RenegotiateOnceAsClient},
++		&utls.SupportedCurvesExtension{Curves: []utls.CurveID{
++			utls.GREASE_PLACEHOLDER,
++			utls.X25519MLKEM768,
++			utls.X25519,
++			utls.CurveP256,
++			utls.CurveP384,
++		}},
++		&utls.SupportedPointsExtension{SupportedPoints: []byte{0}},
++		&utls.SessionTicketExtension{},
++		&utls.ALPNExtension{AlpnProtocols: []string{"h2", "http/1.1"}},
++		&utls.StatusRequestExtension{},
++		&utls.SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: []utls.SignatureScheme{
++			utls.SignatureScheme(0x0a0a + 0x1010*greaseIndex),
++			chromeSignatureMLDSA44,
++			chromeSignatureMLDSA65,
++			chromeSignatureMLDSA87,
++			utls.ECDSAWithP256AndSHA256,
++			utls.PSSWithSHA256,
++			utls.PKCS1WithSHA256,
++			utls.ECDSAWithP384AndSHA384,
++			utls.PSSWithSHA384,
++			utls.PKCS1WithSHA384,
++			utls.PSSWithSHA512,
++			utls.PKCS1WithSHA512,
++		}},
++		&utls.SCTExtension{},
++		&utls.KeyShareExtension{KeyShares: []utls.KeyShare{
++			{Group: utls.CurveID(utls.GREASE_PLACEHOLDER), Data: []byte{0}},
++			{Group: utls.X25519MLKEM768},
++			{Group: utls.X25519},
++		}},
++		&utls.PSKKeyExchangeModesExtension{Modes: []uint8{utls.PskModeDHE}},
++		&utls.SupportedVersionsExtension{Versions: []uint16{
++			utls.GREASE_PLACEHOLDER,
++			utls.VersionTLS13,
++			utls.VersionTLS12,
++		}},
++		&utls.UtlsCompressCertExtension{Algorithms: []utls.CertCompressionAlgo{utls.CertCompressionBrotli}},
++		&utls.ApplicationSettingsExtensionNew{SupportedProtocols: []string{"h2"}},
++		&utls.GenericExtension{Id: chromeExtensionTrustAnchors, Data: chromeTrustAnchorsBody()},
++		utls.BoringGREASEECH(),
++	}
++	for i := len(shuffled) - 1; i > 0; i-- {
++		j, err := chromeRandomIndex(i + 1)
++		if err != nil {
++			return nil, err
++		}
++		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
++	}
++	extensions := []utls.TLSExtension{&utls.UtlsGREASEExtension{}}
++	extensions = append(extensions, shuffled...)
++	extensions = append(extensions, &utls.UtlsGREASEExtension{})
++	return &utls.ClientHelloSpec{
++		CipherSuites: []uint16{
++			utls.GREASE_PLACEHOLDER,
++			utls.TLS_AES_128_GCM_SHA256,
++			utls.TLS_AES_256_GCM_SHA384,
++			utls.TLS_CHACHA20_POLY1305_SHA256,
++			utls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
++			utls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
++			utls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
++			utls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
++			utls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
++			utls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
++			utls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
++			utls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
++			utls.TLS_RSA_WITH_AES_128_GCM_SHA256,
++			utls.TLS_RSA_WITH_AES_256_GCM_SHA384,
++			utls.TLS_RSA_WITH_AES_128_CBC_SHA,
++			utls.TLS_RSA_WITH_AES_256_CBC_SHA,
++		},
++		CompressionMethods: []byte{0},
++		Extensions:         extensions,
++	}, nil
++}
++
++func chromeTrustAnchorsBody() []byte {
++	body := []byte{0, 0}
++	for _, id := range chromeTrustAnchorIDs {
++		body = append(body, byte(len(id)))
++		body = append(body, id...)
++	}
++	length := len(body) - 2
++	body[0], body[1] = byte(length>>8), byte(length)
++	return body
++}
++
++func chromeRandomIndex(n int) (int, error) {
++	index, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
++	if err != nil {
++		return 0, err
++	}
++	return int(index.Int64()), nil
++}
++
++func chromeHTTP2Transport() (*http2.Transport, error) {
++	transport, err := http2.ConfigureTransports(&http.Transport{HTTP2: &http.HTTP2Config{
++		MaxReceiveBufferPerStream:     6291456,
++		MaxReceiveBufferPerConnection: 15663105,
++	}})
++	if err != nil {
++		return nil, err
++	}
++	transport.ConnPool = nil
++	transport.MaxHeaderListSize = 262144
++	return transport, nil
++}
++
++func chromeNavigationHeader() http.Header {
++	return http.Header{
++		"Sec-Ch-Ua":                 {`"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"`},
++		"Sec-Ch-Ua-Mobile":          {"?0"},
++		"Sec-Ch-Ua-Platform":        {`"macOS"`},
++		"Upgrade-Insecure-Requests": {"1"},
++		"User-Agent":                {"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"},
++		"Accept":                    {"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"},
++		"Sec-Fetch-Site":            {"none"},
++		"Sec-Fetch-Mode":            {"navigate"},
++		"Sec-Fetch-User":            {"?1"},
++		"Sec-Fetch-Dest":            {"document"},
++		"Accept-Encoding":           {"gzip, deflate, br, zstd"},
++		"Accept-Language":           {"en-US,en;q=0.9"},
++		"Priority":                  {"u=0, i"},
++	}
++}
+diff --git a/common/tls/utls_client.go b/common/tls/utls_client.go
+index 9cc1dbb..7595832 100644
+--- a/common/tls/utls_client.go
++++ b/common/tls/utls_client.go
+@@ -1,5 +1,14 @@
+ //go:build with_utls
+ 
++// Modified on 2026-12-24 by Two Dice Ltd for the Morke VPN client.
++//
++// Changes from sing-box v1.14.6: the `chrome` fingerprint and its aliases resolve to
++// chromeClientHelloID (utls_chrome.go) instead of utls.HelloChrome_Auto, and the client connection
++// is built by newUTLSClientConn. `random` and every other fingerprint are unchanged.
++//
++// This file is part of a modified copy of sing-box and remains under the GNU General Public
++// License version 3 or (at your option) any later version.
++
+ package tls
+ 
+ import (
+@@ -91,7 +100,11 @@ func (c *UTLSClientConfig) Client(conn net.Conn) (Conn, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return &utlsALPNWrapper{utlsConnWrapper{utls.UClient(conn, c.config.Clone(), c.id)}, c.config.NextProtos}, nil
++	uConn, err := newUTLSClientConn(conn, c.config.Clone(), c.id)
++	if err != nil {
++		return nil, err
++	}
++	return &utlsALPNWrapper{utlsConnWrapper{uConn}, c.config.NextProtos}, nil
+ }
+ 
+ func (c *UTLSClientConfig) SetSessionIDGenerator(generator func(clientHello []byte, sessionID []byte) error) {
+@@ -383,7 +396,7 @@ func uTLSClientHelloID(name string) (utls.ClientHelloID, error) {
+ 	case "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk":
+ 		fallthrough
+ 	case "chrome", "":
+-		return utls.HelloChrome_Auto, nil
++		return chromeClientHelloID, nil
+ 	case "firefox":
+ 		return utls.HelloFirefox_Auto, nil
+ 	case "edge":
 diff --git a/daemon/started_service_tailscale_ssh.go b/daemon/started_service_tailscale_ssh.go
 index bc8b372..9c4ee55 100644
 --- a/daemon/started_service_tailscale_ssh.go

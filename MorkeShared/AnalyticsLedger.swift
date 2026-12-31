@@ -50,6 +50,7 @@ public nonisolated enum AnalyticsLedger {
     public static let baseBucketWidth: Int64 = 300
     public static let maxBuckets: Int64 = 64
     public static let dayCount = 90
+    public static let clockTrustDays = 7
 
     public static let chartSlots = 26
     public static let minuteWidth: Int64 = 300
@@ -230,6 +231,12 @@ public nonisolated enum AnalyticsLedger {
     public static func dayKey(for date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return pad(parts.year ?? 0, 4) + "-" + pad(parts.month ?? 0, 2) + "-" + pad(parts.day ?? 0, 2)
+    }
+
+    static func day(for key: String, calendar: Calendar) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
     static func isDayKey(_ key: String) -> Bool {
@@ -536,15 +543,31 @@ public nonisolated struct AnalyticsDocument: Sendable, Equatable {
     }
 
     mutating func pruneDays(now: Date, calendar: Calendar) {
-        let today = calendar.startOfDay(for: now)
+        days = days.filter { AnalyticsLedger.isDayKey($0.key) }
+        let today = lastBelievedDay(today: calendar.startOfDay(for: now), calendar: calendar)
         guard let first = calendar.date(byAdding: .day, value: -(AnalyticsLedger.dayCount - 1), to: today) else {
             return
         }
         let cutoff = AnalyticsLedger.dayKey(for: first, calendar: calendar)
-        days = days.filter { AnalyticsLedger.isDayKey($0.key) && $0.key >= cutoff }
+        days = days.filter { $0.key >= cutoff }
         let firstSecond = Int64(first.timeIntervalSince1970.rounded(.up))
         minutes = minutes.filter { $0.key >= firstSecond }
         hours = hours.filter { $0.key >= firstSecond }
+    }
+
+    private func lastBelievedDay(today: Date, calendar: Calendar) -> Date {
+        let todayKey = AnalyticsLedger.dayKey(for: today, calendar: calendar)
+        var later = today
+        var believed = today
+        for key in days.keys.filter({ $0 <= todayKey }).sorted(by: >).prefix(AnalyticsLedger.clockTrustDays) {
+            guard let day = AnalyticsLedger.day(for: key, calendar: calendar),
+                  let reach = calendar.date(byAdding: .day, value: -AnalyticsLedger.clockTrustDays, to: later) else {
+                break
+            }
+            if key < AnalyticsLedger.dayKey(for: reach, calendar: calendar) { believed = day }
+            later = day
+        }
+        return believed
     }
 
     mutating func boundSlots() {

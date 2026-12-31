@@ -36,7 +36,7 @@ final class TunnelAnalyticsRecorder: @unchecked Sendable {
     static let checkpointLeeway = DispatchTimeInterval.seconds(60)
 
     private enum Moment: String {
-        case begin, checkpoint, sleep, stop
+        case begin, checkpoint, sleep, stop, failedStart
     }
 
     private let queue = DispatchQueue(label: "tech.twodice.morke.tunnel.analytics")
@@ -87,6 +87,31 @@ final class TunnelAnalyticsRecorder: @unchecked Sendable {
             startTimer()
         }
     }
+
+    #if os(iOS)
+    func countFailedStart(onlyForCurrentAccount: Bool = false) {
+        queue.sync {
+            guard !stopped, !began else { return }
+            stopped = true
+            directory = AppGroup.tunnelAnalyticsDirectory()
+            if onlyForCurrentAccount, directory?.isPending ?? true {
+                log.notice("analytics: failed start not counted, no current account to count it for")
+                return
+            }
+            let wall = Date()
+            var pending = AnalyticsDocument(since: wall.timeIntervalSince1970)
+            pending.add(
+                1,
+                to: AnalyticsLedger.Key.connectFailureTunnelStart,
+                bucket: AnalyticsLedger.Key.failures,
+                at: wall,
+                calendar: AnalyticsLedger.calendar()
+            )
+            delta = pending
+            write(.failedStart)
+        }
+    }
+    #endif
 
     func checkpointBeforeSleep() {
         queue.sync { fold(.sleep) }

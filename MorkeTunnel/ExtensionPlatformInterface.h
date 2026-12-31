@@ -35,7 +35,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface ExtensionPlatformInterface : NSObject <LibboxPlatformInterface, LibboxCommandServerHandler>
 
-- (instancetype)initWithProvider:(NEPacketTunnelProvider *)provider NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithProvider:(NEPacketTunnelProvider *)provider
+                  admitsSettings:(BOOL (^)(void))admitsSettings NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 - (void)reset;

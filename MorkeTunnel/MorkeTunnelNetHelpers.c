@@ -43,6 +43,12 @@ bool morke_is_physical_interface(const char *name, unsigned int flags) {
     return true;
 }
 
+bool morke_is_bridge_interface(const char *name, unsigned int flags) {
+    if (flags & IFF_LOOPBACK) return false;
+    if (!(flags & IFF_UP))    return false;
+    return strncmp(name, "bridge", 6) == 0;
+}
+
 int32_t morke_interface_type_for_name(const char *name) {
     if (strncmp(name, "en",     2) == 0) return MorkeInterfaceTypeWIFI;
     if (strncmp(name, "pdp_ip", 6) == 0) return MorkeInterfaceTypeCellular;
@@ -102,4 +108,26 @@ bool morke_stop_is_kill_switch_block(bool include_all_networks, long stop_reason
         default:
             return false;
     }
+}
+
+bool morke_claims_default_halves(bool include_all_networks, bool enforce_routes) {
+    return enforce_routes && !include_all_networks;
+}
+
+size_t morke_included_routes(int family, bool claims_halves,
+                             MorkeIncludedRoute routes[MORKE_MAX_INCLUDED_ROUTES]) {
+    static const MorkeIncludedRoute v4[MORKE_MAX_INCLUDED_ROUTES] = {
+        { "0.0.0.0",   "0.0.0.0",   0 },
+        { "0.0.0.0",   "128.0.0.0", 1 },
+        { "128.0.0.0", "128.0.0.0", 1 },
+    };
+    static const MorkeIncludedRoute v6[MORKE_MAX_INCLUDED_ROUTES] = {
+        { "::",     NULL, 0 },
+        { "::",     NULL, 1 },
+        { "8000::", NULL, 1 },
+    };
+    if (family != AF_INET && family != AF_INET6) return 0;
+    size_t count = claims_halves ? MORKE_MAX_INCLUDED_ROUTES : 1;
+    memcpy(routes, family == AF_INET ? v4 : v6, count * sizeof(routes[0]));
+    return count;
 }

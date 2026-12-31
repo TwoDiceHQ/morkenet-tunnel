@@ -3,8 +3,10 @@
 This file is part of the Corresponding Source. GPLv3 § 1 defines it as *"all the
 source code needed to generate, install, and … run the object code and to modify
 the work, **including scripts to control those activities**"* — so the build
-recipe is owed, not merely helpful. Everything needed to go from this repository
-plus a sing-box checkout to a loadable `MorkeTunnel.appex` is written down here.
+recipe belongs here too. This file covers the engine and all three tunnel
+targets. On iOS and tvOS the product is `MorkeTunnel.appex`. On macOS it is
+`tech.twodice.morke.tunnel.systemextension`. To install one you need a containing
+app, your own signing identity and matching entitlements.
 
 Read [README.md](README.md) first for what this repository is and is not.
 
@@ -12,71 +14,71 @@ Read [README.md](README.md) first for what this repository is and is not.
 
 ## 1. The pin
 
-**sing-box `v1.14.6`, plus the Morke patch series** — upstream tag `v1.14.6` in
+**The engine pin is `v1.14.6-morke.2`.** We start with tag `v1.14.6` in
 [`SagerNet/sing-box`](https://github.com/SagerNet/sing-box/tree/v1.14.6), commit
 `a713aee3058f97f3facc98e85244a3e73c82dca1`, with `singbox-fork/0001-morke-trim.patch`
 applied on top.
 
 **We build a modified sing-box, and say so here because GPLv3 § 5(a) requires it.**
-The patch is dated `2026-09-23`, `2026-10-04`, `2026-11-14` and `2026-12-01`, every file it touches carries a
-modification notice in its own header, and § 2 below is the recipe that turns the upstream
-commit plus that patch into the exact engine we ship. The upstream tag alone will
-**not** reproduce our artefact — see § 2.4.
+The patch is dated `2026-09-23`, `2026-10-04`, `2026-11-14`, `2026-12-01` and `2026-12-24`, every file it touches
+carries a modification notice in its own header, and § 2 below is the recipe that turns the upstream
+commit and patch into the five slices of `Libbox.xcframework`.
 
 | Artefact | Value |
 |---|---|
+| Morke pin | `v1.14.6-morke.2` |
 | Upstream tag | `v1.14.6` |
 | Upstream commit | `a713aee3058f97f3facc98e85244a3e73c82dca1` |
 | Patch | `singbox-fork/0001-morke-trim.patch` |
-| Patch SHA-256 | `e94e8ba87f3cee849f011ff19c22c72d2ba7f07eeedfe15749f33be5f70fbc4b` |
-| Version stamped into `constant.Version` | `1.14.6-morke.1` |
+| Patch SHA-256 | `3d53060e52db424c77d8ec9735c14ea93bac6030fe8c5a87aae5a191973db6d7` |
+| Version stamped into `constant.Version` | `1.14.6-morke.2` |
 
-**Pin the commit, not the tag.** Upstream has moved a release tag after the fact:
-`v1.13.13`, the base of our previous engine, pointed at
-`83b73048ff772b919af18653b78ffeaa2d48b66e` when we built from it on 2026-09-04 and
-points at `78b2e12fbdd85e6ec956647d6f79cf0bba85c6ba` today (read 2026-09-23). The old
-commit is still served by GitHub, but no tag reaches it any more, so a plain
-`git clone --branch` no longer contains it. The recipe in § 2.1 therefore fetches
-the commit by its hash.
+Use the commit hash in § 2.1. We have seen a release tag move before, on
+`v1.13.13`.
 
 ### What the patch changes, and why
 
-Eleven files — ten modified, one added. Nothing is added to the engine's
-behaviour; the patch removes surface this client cannot reach, and one write this
-client must not leave behind, and records that it did. Every change was measured on a real build: the package set `gomobile bind`
-compiles for iOS and macOS (`GOOS=ios|darwin go list -deps -tags … ./experimental/libbox`),
-and the symbol tables of the resulting `ios-arm64` and `macos-arm64_x86_64` slices. The patch was
-first written against `v1.14.1` (2026-09-23), re-derived against `v1.14.4` (2026-11-14) and again
-against `v1.14.6` (2026-12-01): every file it touches was compared with upstream's changes between
-the versions, and the package set was classified again. Between `v1.14.4` and `v1.14.6` upstream
-changed none of the eleven files and the build links the same modules, so only the dates and the
-version stamp moved. `v1.14.6` is the version because `v1.14.5` stopped removing the post-quantum
-`X25519MLKEM768` key share from the REALITY handshake; the patch does not touch that code.
+The patch has 915 lines. It modifies twelve files and adds two. We trimmed
+`v1.14.1` on 2026-09-23 and updated the patch for `v1.14.4` on 2026-11-14
+and for `v1.14.6` on 2026-12-01. The change from `1.14.6-morke.1` to
+`1.14.6-morke.2` keeps that base and adds the changes to three files under
+`common/tls` described first below.
 
-- **`include/registry.go`** — the protocol registry. Upstream registers every
-  protocol it ships. Morke's client refuses all but four egress types
-  (`vless`, `direct`, `block`, `dns`), one ingress type (`tun`), no `endpoints`,
-  no `services`, no `certificate_providers` and no `experimental` key but
-  `cache_file`, in a fail-closed check that runs before any configuration reaches
-  libbox. Everything outside that set was unreachable code in a shipped build, so
-  it is no longer registered: the SOCKS, HTTP, mixed, Shadowsocks, Snell, VMess,
-  Trojan, Naive, ShadowTLS, VLESS, AnyTLS, redirect and TProxy inbounds; the
-  SOCKS, HTTP, Shadowsocks, Snell, VMess, Trojan, Tor, SSH, ShadowTLS, AnyTLS,
-  bridge, selector and urltest outbounds; the `api` and `ssm-api` services; the
-  `cloudflare-origin-ca` certificate provider. An unexpected type now fails to
-  decode instead of being constructed.
+- **`common/tls/utls_chrome.go`** (new), **`common/tls/utls_client.go`** and
+  **`common/tls/reality_client.go`** — our own hello for the `chrome` fingerprint (added
+  2026-12-24, version `1.14.6-morke.2`). A REALITY connection opens with the first TLS
+  message of a browser, so it should be a browser people run now. The `chrome` of the
+  pinned uTLS is Chrome 133. Chrome 159 sends more: three ML-DSA signature algorithms,
+  one more GREASE value and a `trust_anchors` extension, so the old hello could be told
+  from a current Chrome by one look. The new file holds the whole hello of Chrome
+  159.0.8154.113, as captured on 2026-12-24, and shuffles its extensions evenly, as that
+  Chrome does. `chrome` and its aliases use it; `firefox`, `safari`, `random` and every
+  other fingerprint stay upstream's. The REALITY proof itself, the key, its place in the
+  session id and the check of the server, is unchanged. When that proof fails and the
+  site's own certificate is valid, upstream makes one visit to the site; for `chrome`
+  that visit now carries header values modelled on the same Chrome, and its HTTP/2
+  window and header-list sizes, where upstream sends the bare word `Chrome` as its
+  `User-Agent`. The hello offers ML-DSA because Chrome does, but the engine cannot check
+  an ML-DSA certificate: when a site sends one after a failed proof, the client ends the
+  connection without that visit.
+- **`include/registry.go`** — the protocol registry. The patch keeps the
+  `tun` inbound and the `vless`, `direct` and `block` outbounds. The app's
+  validator also allows the name `dns`, but this version of sing-box handles
+  DNS through a route action. It has no `dns` outbound to register. The
+  patch also removes the `api` and `ssm-api` services and the
+  `cloudflare-origin-ca` certificate provider.
 - **`cmd/internal/build_libbox/main.go`** — the build script. The optional-feature
   tags drop to `with_gvisor,with_utls,badlinkname,tfogo_checklinkname0`
   (+ `grpcnotrace` on Darwin, + `with_low_memory` off macOS), the default Apple bind
   target leaves out the two tvOS slices (built apart, § 2.2), and the version stamp
-  stops shelling out to `git describe` so the build no longer depends on VCS state.
+  comes from `ForkVersion` in place of `git describe`.
 - **`experimental/libbox/native_shell_session.go`** and its stub — the build
-  constraint excludes both Apple platforms: iOS since 2026-09-23, macOS since
-  2026-11-14. Upstream builds the file on Linux, Android, macOS and iOS, which links
+  constraint selects the stub for the Apple builds, including tvOS. Upstream
+  builds the file on Linux, Android, macOS and iOS, which links
   the Tailscale SSH server — and through it the whole Tailscale client and
   `wireguard-go` — into every Apple build, whatever `with_tailscale` says. The two
   functions it defines are called only by a host application that runs a shell
-  server; neither the iOS extension nor the macOS system extension does.
+  server. None of the three tunnel targets runs one.
 - **`experimental/libbox/bridge_service_darwin.go`** and `bridge_stub.go` — the
   same for `NewBridgeService`, a privileged L3 forwarder that upstream supports on
   iOS only when jailbroken: the file now builds nowhere (`//go:build ignore`), and
@@ -91,11 +93,12 @@ version stamp moved. `v1.14.6` is the version because `v1.14.5` stopped removing
   offers its `encrypt` mode, which seals a report archive to SagerNet's own `age`
   recipient and links `filippo.io/age` and `filippo.io/hpke`. It is called only by
   a host application exporting reports upstream; this one does not. And
-  `saveConfigSnapshot` writes nothing (added 2026-10-04, version `morke.2`):
+  `saveConfigSnapshot` writes nothing (added 2026-10-04, version `1.14.1-morke.2`):
   upstream writes the whole configuration to `<basePath>/configuration.json`, mode
   `0666`, on every start, and nothing ever deletes it. A Morke configuration
-  carries the account's live proxy credential, which the client otherwise keeps
-  only in the Keychain. Nothing reads the file back for behaviour — the engine
+  carries the account's live proxy credential. The iOS and tvOS extensions
+  read the configuration from the Keychain and the Mac extension reads its
+  own cache (§ 4). Nothing reads the file back for behaviour — the engine
   starts from the configuration in memory, and the only reader copies the file
   into a crash, out-of-memory or power report and skips it when it is absent — so
   the reports simply go without it. The function and its call stay, so upstream's
@@ -112,42 +115,28 @@ version stamp moved. `v1.14.6` is the version because `v1.14.5` stopped removing
   recorder, which this client never enables; the reading function stays and,
   unmonitored, reports what it reports on a device without a battery.
 
-The previous patch also added `cmd/internal/sizeprobe`, a measuring program. It is
-not carried forward: the measurements above need no code in the tree.
+### Why we keep these tags
 
-### Tags kept, and one tag no longer kept
+On iOS and macOS the Kill Switch sets `includeAllNetworks`, with which
+sing-box's `system` and `mixed` TUN stacks are incompatible. We keep
+`with_gvisor` so the tunnel can use `tun.stack = "gvisor"`. REALITY uses
+uTLS, so we keep `with_utls`.
 
-`with_gvisor` is required: the iOS kill switch sets `includeAllNetworks`, with which
-sing-box's `system` and `mixed` TUN stacks are incompatible, so `tun.stack` becomes
-`gvisor`. `with_utls` is required: REALITY is built on uTLS, and removing it removes
-the proxy.
-
-**`with_clash_api` is removed in this version.** The `v1.13.13` patch had to keep
-it: that version turned the platform log writer libbox always passes into a Clash
-API server, so a build without the tag failed every start. Since `v1.14.1` it builds the
-Clash API server only from an `experimental.clash_api` block, and its daemon imports
-`experimental/clashmode` instead of `experimental/clashapi`, so the tag now unlinks
-the control server entirely. Measured: configurations of exactly the shapes the
-client sends decode and construct without it — through `box.New` with the platform
-log writer libbox always passes, the path that failed on `v1.13.13` — and one
-carrying `experimental.clash_api` is refused with
-`clash api is not included in this build`.
+We have left out `with_clash_api` since `v1.14.1`. The client accepts only
+`cache_file` under `experimental`. It never requests a Clash API server.
 
 ---
 
 ## 2. Build `Libbox.xcframework` from source
 
-No prebuilt releases exist; the framework is built from the pinned commit plus the patch.
+Build the framework from the pinned commit with the patch in § 1.
 
 **Prerequisites**
 
-- Go ≥ 1.26.0 — the published artefact was built with **go1.26.11 darwin/arm64**, the
-  toolchain upstream's own `v1.14.6` release uses; with a different local Go, select it with
-  `GOTOOLCHAIN=go1.26.11` (the recipe does), because a different toolchain links a different
-  standard library and no digest below will match
-- Xcode with the full command-line tools — `xcode-select -p` must point at
-  `Xcode.app`, not at the CommandLineTools stub. The published artefact was built
-  with **Xcode 27.2 (27B52)**.
+- Go ≥ 1.26.0. The digests below were measured with **go1.26.11 darwin/arm64**.
+  The recipe selects that toolchain with `GOTOOLCHAIN`.
+- Xcode with the full command-line tools. Check that `xcode-select -p` points
+  into `Xcode.app`. We used **Xcode 27.3 (27C47)**.
 
 > **sing-box uses its own gomobile fork** (`github.com/sagernet/gomobile`),
 > installed by `make lib_install` — pinned at `v0.1.13` for this version (as for `v1.14.1` and `v1.14.4`). Upstream
@@ -156,19 +145,25 @@ No prebuilt releases exist; the framework is built from the pinned commit plus t
 
 ### 2.1 The recipe
 
+Start in the root of this repository, with a fresh directory for the build.
+Keep the output there for the check in § 2.3.
+
 ```sh
+SOURCE="$PWD"
+WORK=$(mktemp -d)
+cd "$WORK"
 git init sing-box && cd sing-box
 git remote add origin https://github.com/SagerNet/sing-box.git
 git fetch --depth 1 origin a713aee3058f97f3facc98e85244a3e73c82dca1
 git checkout FETCH_HEAD
 export GOTOOLCHAIN=go1.26.11
 
-# 1. Apply the Morke patch series
-patch -p1 < <path-to-this-repo>/singbox-fork/0001-morke-trim.patch
+# 1. Apply the Morke patch
+patch -p1 < "$SOURCE/singbox-fork/0001-morke-trim.patch"
 
 # 2. Install SagerNet's gomobile/gobind fork into GOPATH/bin
 make lib_install
-export PATH="$PATH:$(go env GOPATH)/bin"
+export PATH="$(go env GOPATH)/bin:$PATH"
 
 # 3. Build the Apple xcframework (iOS device + simulator, macOS)
 #    Runs: go run ./cmd/internal/build_libbox -target apple
@@ -189,131 +184,98 @@ xcodebuild -create-xcframework \
   -framework ../tvos/tvos-arm64_x86_64-simulator/Libbox.framework \
   -output ../Libbox.xcframework
 
-# 5. Place the output where the Xcode project expects it
-mv ../Libbox.xcframework <morke-tree>/Frameworks/Libbox.xcframework
+cd "$SOURCE"
 ```
 
 Step 3a runs `gomobile bind -target tvos,tvossimulator` with the tags of step 3
 and `-tvosversion=17.0`. Steps 3 and 3a move their output to `../sing-box-for-apple/`
-if that directory exists, so build where it does not. Step 4 neither rebuilds nor changes
-a slice: each `Libbox` file is copied as it is, so each slice keeps its digest.
+if that directory exists, which is why the recipe starts with an empty directory.
+Step 4 puts the five frameworks together. After checking the result, place
+`$WORK/Libbox.xcframework` under `Frameworks/` in your Xcode project. Preserve
+its symbolic links.
 
 `gomobile` itself is BSD-3-Clause. Its licence governs the **tool**, not the
 sing-box code it wraps; the output is GPL-3.0-or-later like its input.
 
 ### 2.2 What it produces
 
-Five slices. Steps 3 and 3a build them from the same patched tree: the patched
-default target leaves the two tvOS slices out, and step 3a builds them for the
-project's `Morke (tvOS)` and `MorkeTunnel (tvOS)` targets. The three iOS and macOS
-slices ship; no tvOS build has been released, so no shipped binary carries a tvOS
-slice.
+The default Apple build makes the iOS and macOS slices. The comment beside
+`bindTarget` in the patch dates from before the Apple TV target existed.
+Step 3a builds both tvOS slices from the same patched source. On Apple TV
+the app embeds `MorkeTunnel (tvOS)`, and that extension links libbox.
+The simulator slices are for local builds. Each extension links only the
+slice for its platform and destination.
 
 | Slice | `Libbox` (static library) |
 |---|---|
-| `ios-arm64` | 47 700 456 bytes |
-| `ios-arm64_x86_64-simulator` | 92 953 376 bytes |
-| `macos-arm64_x86_64` | 90 389 104 bytes |
-| `tvos-arm64` (not shipped) | 47 694 664 bytes |
-| `tvos-arm64_x86_64-simulator` (not shipped) | 92 940 272 bytes |
+| `ios-arm64` | 47 722 296 bytes |
+| `ios-arm64_x86_64-simulator` | 92 985 056 bytes |
+| `macos-arm64_x86_64` | 90 404 400 bytes |
+| `tvos-arm64` | 47 716 504 bytes |
+| `tvos-arm64_x86_64-simulator` | 92 971 952 bytes |
 
 **The product is a static library.**
 `Libbox.xcframework/ios-arm64/Libbox.framework/Libbox` is an `ar` archive —
 `file(1)` says so. There is no dynamic-linking ambiguity here, which is why
 § 5(c) reaches the whole extension.
 
-### 2.3 Verifying the artefact — this build IS reproducible
+### 2.3 Comparing the engine digests
 
-Two builds of this source, from different directories and with separate Go build
-caches, produce `Libbox` files whose object members are byte-identical. They can
-differ in two places, both inside the `__.SYMDEF` symbol index that `libtool`
-writes at the head of each `ar` archive — one archive in each device slice,
-one per architecture in each universal slice:
+The checker in `singbox-fork/libbox-digest/` blanks the date in every
+`ar` member header and zeroes the padding after the last symbol name in the
+`__.SYMDEF` index. It does this for each architecture before hashing. The
+archives themselves stay untouched. An ordinary SHA-256 includes those
+bytes and can differ between builds.
 
-- the ASCII mtime in the index's member header, which `libtool` stamps with the
-  build time;
-- the alignment pad after the last symbol name in the index's string table, which
-  `libtool` never initialises — it may hold zeros in one build and stray bytes in
-  the next.
-
-Blank the member mtimes and zero that pad, and the digest is stable.
-
-The checker in `singbox-fork/libbox-digest/` does exactly that and nothing else. It
-is a Rust crate: 269 lines in `src/lib.rs` before its tests, 27 in `src/main.rs`, the
-standard library and `sha2` only, and `Cargo.lock` pins `sha2` and the crates it
-brings. It hashes with the processor's SHA-256 instructions where it has them. It
-needs Rust 1.88 or later; the build downloads those crates from crates.io once, and
-the checker itself makes no network call and writes nothing:
+The checker needs Rust 1.88 or later. Its only direct dependency is `sha2`.
+Cargo downloads the dependencies pinned in `Cargo.lock` on the first build.
+Run these commands from this repository with `WORK` still set as in § 2.1.
 
 ```sh
 cargo build --release --locked --manifest-path singbox-fork/libbox-digest/Cargo.toml
 singbox-fork/libbox-digest/target/release/libbox-digest \
-  Libbox.xcframework/*/Libbox.framework/Versions/A/Libbox
+  "$WORK"/Libbox.xcframework/*/Libbox.framework/Versions/A/Libbox
 ```
 
-It prints one line per slice: the canonical digest, then the path; it stops with exit 1 at the first file it cannot
-read or parse.
+Each line gives the canonical digest and the slice path. The checker exits with
+status 1 if it encounters a read or parse error.
 
-Expected, for the engine shipped with this tag:
+We measured these canonical digests for `v1.14.6-morke.2`.
 
 | Slice | Canonical SHA-256 |
 |---|---|
-| `ios-arm64` | `3ac73e7f249f38429487ebb364cb47cee8b563070badb71ff24de233e8fe9029` |
-| `ios-arm64_x86_64-simulator` | `adcd81b8294457256936224558e49d84d548a46eed6748a9ea44fc2d9b465c10` |
-| `macos-arm64_x86_64` | `4315f01150ae6f75e23101954604968d216646d0218386eac1a0bd4f901e6998` |
-| `tvos-arm64` (not shipped) | `83d20549e0945d57e1e24ab1b11e7a1fa60656f038b0a0af3736bc10f8d549a9` |
-| `tvos-arm64_x86_64-simulator` (not shipped) | `4fb7c0235f7ae7824a8974d9da366cc961857b80d56ce8f53301be77b81efaa4` |
+| `ios-arm64` | `d59ba41a634d9e7582a8bb15f312270c704a7cffa974c7f855dee67532a793b0` |
+| `ios-arm64_x86_64-simulator` | `9dd7f23a43086947b91f9ac3eac3d843cfc162797f664ecd6927f280fc087d51` |
+| `macos-arm64_x86_64` | `8049e26a825bb27c9c2797f74978fe6ec859c286391119aac87a1f91950b1e74` |
+| `tvos-arm64` | `e64991c5f2dc29f778d51873a1db34badc8d5f43aaec0fcffe896bf721e19b09` |
+| `tvos-arm64_x86_64-simulator` | `694df77121de4d9704a798a5f8c401399880ef958e5f611c0a61d8645b298f6b` |
 
-The three shipping slices were measured on two builds from two fresh fetches of the commit, in separate directories with
-separate Go build caches (2026-12-01). The two tvOS slices come from one build (2026-12-07), so their
-reproducibility is not confirmed.
-
-Until 2026-12-15 the checker was `singbox-fork/libbox-digest.py`, 79 lines of Python. The
-crate blanks the same bytes and printed the same five digests as the script for the vendored
-engine (2026-12-15); the older engines below were not measured again with it. The previous engine, `1.14.4-morke.1`, was
-`90c1a094…c4c5` · `91f0957a…f729` · `c43d25ef…8085`; before it `1.14.1-morke.2` was
-`4a3a7fcf…358b` · `e2aa6512…6b37` · `c5f40142…629e`.
-
-A plain `shasum -a 256` of the same files will **not** match between builds, by
-exactly those bytes. That is a property of `libtool`, not of the source.
-
-**A correction to the previous release, 2026-10-04.** Until 2026-10-04 the script
-blanked only the mtimes, and this section said two builds differ **only** there.
-That held for the `1.14.1-morke.1` engine by luck, not by construction: both of
-its builds happened to get a zero pad. Two builds of `1.14.1-morke.2` did not —
-one carried stray bytes in the `ios-arm64` pad, the other in the simulator
-slice's second architecture — while all of their object members were identical.
-The script now also zeroes the pad. Zeroing a pad that is already zero changes
-nothing, so every digest published earlier is unchanged under the new method:
-the three `1.14.1-morke.1` values (`64d894dd…c6b3`, `7f720677…b804`,
-`3cc9db0a…9d11`) and the `v1.13.13` `ios-arm64` value below, re-measured on the
-archived engines.
-
-**A correction to the previous release.** Until 2026-09-23 the script blanked only
-the first archive it found, so for the two universal slices it left the second
-architecture's timestamp in place. The `ios-arm64` digest published for `v1.13.13`
-(`914762d2…e9c4`) was and remains reproducible — that slice holds one archive, and
-the corrected script prints the same value for it. The two universal-slice digests
-published alongside it were not reproducible by anyone else.
+Two builds in separate directories with separate Go caches gave these values
+on 2026-12-24. This comparison covers only the normalised static libraries.
+It says nothing about a bit-for-bit match for an app or extension.
 
 ### 2.4 If you build the upstream tag instead
 
-You will get a different, larger artefact, and no digest above will match — that is
-correct and expected. The upstream tag is the base, not the engine we ship. Apply
-the patch.
+The upstream tag lacks the trim, the version stamp and the changes under
+`common/tls`. Check the commit and the patch digest in § 1 before comparing
+the libraries.
 
 ---
 
-## 3. Build settings for the `MorkeTunnel` target
+## 3. iOS and Apple TV
 
-The extension is an iOS app-extension target (`com.apple.product-type.app-extension`)
-in an Xcode project that also builds the closed-source client. That project file
-is not published, because it configures targets this licence does not cover. The
-target's own build configuration is reproduced here **verbatim** instead, which
-is what § 1 actually asks for — the settings that produced the object code.
+`MorkeTunnel` and `MorkeTunnel (tvOS)` are app extension targets
+(`com.apple.product-type.app-extension`). Each builds `MorkeTunnel.appex`.
+Use the synchronised `MorkeTunnel/` group for both. Compile
+`PacketTunnelProvider.swift`, `SingBoxTunnel.swift`, `TunnelAnalytics.swift`,
+`ExtensionPlatformInterface.m` and `MorkeTunnelNetHelpers.c` with the four
+headers alongside them. Include `PrivacyInfo.xcprivacy` in the bundle. Give
+Xcode `Info.plist` through `INFOPLIST_FILE` and leave it out of Copy Bundle
+Resources. Embed the extension in the app for the same platform.
 
-Both configurations, copied from the project's `XCBuildConfiguration` blocks for
-the `MorkeTunnel` target as of `MARKETING_VERSION = 26.0.0` / `CURRENT_PROJECT_VERSION = 1`:
+The version and build number in §§ 3 and 4 come from the release tag. For
+`v27.3.0-18` use `27.3.0` and `18` throughout, including in the containing app.
+The iOS target has the same settings in Debug and Release.
 
 ```
 CLANG_COVERAGE_MAPPING                  = NO
@@ -321,19 +283,19 @@ CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO
 CODE_SIGN_ENTITLEMENTS                  = MorkeTunnel/MorkeTunnel.entitlements
 CODE_SIGN_IDENTITY                      = "Apple Development"
 CODE_SIGN_STYLE                         = Automatic
-CURRENT_PROJECT_VERSION                 = 1
+CURRENT_PROJECT_VERSION                 = 18
 DEVELOPMENT_TEAM                        = VM3XX8889Q
 ENABLE_DEBUG_DYLIB                      = NO
 GENERATE_INFOPLIST_FILE                 = NO
 INFOPLIST_FILE                          = MorkeTunnel/Info.plist
-INFOPLIST_KEY_CFBundleDisplayName       = Morke
 IPHONEOS_DEPLOYMENT_TARGET              = 17.0
 LD_RUNPATH_SEARCH_PATHS                 = ("$(inherited)",
                                            "@executable_path/Frameworks",
                                            "@executable_path/../../Frameworks")
-MARKETING_VERSION                       = 26.0.0
+MARKETING_VERSION                       = 27.3.0
 PRODUCT_BUNDLE_IDENTIFIER               = tech.twodice.morke.tunnel
 PRODUCT_NAME                            = "$(TARGET_NAME)"
+PROVISIONING_PROFILE_SPECIFIER          = ""
 SKIP_INSTALL                            = YES
 SUPPORTED_PLATFORMS                     = "iphoneos iphonesimulator"
 SUPPORTS_MACCATALYST                    = NO
@@ -344,22 +306,29 @@ SWIFT_VERSION                           = 6.0
 TARGETED_DEVICE_FAMILY                  = 1
 ```
 
-Debug and Release are identical apart from Apple's own configuration-level
-defaults (optimisation level, `DEBUG` preprocessor flag, debug information
-format), which the project inherits rather than sets per target.
+### Differences for Apple TV
 
-**Three of these are load-bearing and will cost you a day if you change them:**
+For `MorkeTunnel (tvOS)`, omit `IPHONEOS_DEPLOYMENT_TARGET` and
+`SUPPORTS_MACCATALYST` from the target settings above. Set these values in
+both configurations.
 
-- **`ENABLE_DEBUG_DYLIB = NO`.** Xcode 16+ splits an app's main binary into a
-  debug dylib by default. With it on, the extension fails to launch.
-- **`GENERATE_INFOPLIST_FILE = NO` + the checked-in `Info.plist`.** The plist
-  must set `CFBundlePackageType = XPC!`. A generated plist does not, and the
-  extension then crashes at launch on iOS 26 with a message that points nowhere
-  near the cause.
-- **No `SWIFT_DEFAULT_ACTOR_ISOLATION`.** The rest of the tree defaults to
-  `MainActor`; this target must not. Every `LibboxPlatformInterface` method is
-  called from a Go goroutine on an arbitrary C thread, and a `MainActor` default
-  turns each of those into an isolation violation.
+```
+CODE_SIGN_ENTITLEMENTS                  = "Config/MorkeTunnel-tvOS.entitlements"
+PRODUCT_NAME                            = MorkeTunnel
+SDKROOT                                 = appletvos
+SUPPORTED_PLATFORMS                     = "appletvos appletvsimulator"
+TARGETED_DEVICE_FAMILY                  = 3
+TVOS_DEPLOYMENT_TARGET                  = 17.0
+```
+
+The tvOS entitlements file is identical to `MorkeTunnel/MorkeTunnel.entitlements`.
+Use that file for `CODE_SIGN_ENTITLEMENTS` or copy it to the path above.
+The project sets `SDKROOT = iphoneos` for iOS and excludes `x86_64` for
+`iphonesimulator*` and `appletvsimulator*`. Our simulator builds use `ARCHS=arm64`.
+
+Keep `ENABLE_DEBUG_DYLIB = NO` and use the supplied plist. Leave
+`SWIFT_DEFAULT_ACTOR_ISOLATION` unset. The engine can call the platform
+interface on an arbitrary thread.
 
 ### Bundle configuration
 
@@ -387,13 +356,14 @@ com.apple.security.application-groups          = [group.tech.twodice.morke]
 keychain-access-groups                         = [$(AppIdentifierPrefix)tech.morke.shared]
 ```
 
-These identifiers are contracts, not preferences. `AppGroup.appGroupID`,
-`SharedKeychain`'s access-group suffix and `TunnelExtensionConstants.bundleID`
-must each match their entitlement string exactly; a mismatch produces
-`errSecItemNotFound` at tunnel start and no compile error at all. Rebuilding
-under your own Team ID means changing all of the identifiers above consistently.
+Match `AppGroup.appGroupID` and the access-group suffix in `SharedKeychain`
+to the entitlements. Match `TunnelExtensionConstants.bundleID` to the
+extension's bundle identifier. Use your own registered identifiers and
+signing team in both the app and its extension.
 
-### What the target links
+### What the app extensions link
+
+The two targets have the same Link Binary With Libraries entries.
 
 | Link | Kind |
 |---|---|
@@ -402,27 +372,33 @@ under your own Team ID means changing all of the identifiers above consistently.
 | `NetworkExtension.framework` | system |
 | `UIKit.framework` | system |
 | `libresolv.tbd` | system |
-| `WidgetKit.framework` | system — not in the target's link phase; linked through `import WidgetKit` in `PacketTunnelProvider.swift`, whose `stopTunnel` refreshes the app's widget and Control Center control |
 
-**Nothing else may be added to this list.** The Packet-Tunnel process runs under
-a tight memory budget, so the extension's link set is a budget, not a module
-boundary. `MorkeShared` in particular depends on Foundation, Security and (on
-iOS) CryptoKit — all system frameworks — and on **zero** packages.
+`ExtensionPlatformInterface.m` imports Apple's Network framework. On iOS
+alone, `PacketTunnelProvider.swift` imports WidgetKit to refresh the widget
+and Control Center control when the tunnel starts and stops. Neither import
+needs an extra entry in the link phase.
 
 ### Building `MorkeShared`
 
-`MorkeShared/` is a SwiftPM library target with no dependencies. To build it
-standalone, place it under `Sources/MorkeShared/` in a package declaring:
+Put `MorkeShared/` under `Sources/` in a Swift package. Here is a standalone
+`Package.swift` with the target, product and deployment versions used in the
+Morke tree.
 
 ```swift
 // swift-tools-version: 6.2
-.library(name: "MorkeShared", targets: ["MorkeShared"])
-.target(name: "MorkeShared")
+import PackageDescription
+
+let package = Package(
+    name: "MorkeShared",
+    platforms: [.iOS(.v17), .macOS(.v14), .tvOS(.v17)],
+    products: [.library(name: "MorkeShared", targets: ["MorkeShared"])],
+    targets: [.target(name: "MorkeShared")]
+)
 ```
 
-with platforms `.iOS(.v17)`, `.macOS(.v14)`. In the Morke tree it is one target
-of a larger local package; the target itself has no package dependencies, so
-that declaration is complete.
+All three extensions link this product. The target has no package dependencies.
+Its imports include Security, CryptoKit on iOS and tvOS, and CommonCrypto on
+macOS.
 
 ---
 
@@ -443,9 +419,9 @@ that accepts only the signed Morke app and carries the tunnel configuration, its
 removal and the Kill Switch flag into the extension (`MorkeShared/TunnelControl.swift`,
 `MorkeShared/TunnelConfigCache.swift`).
 
-The target's **Release** configuration, the one that is conveyed, copied verbatim
-from the project's `XCBuildConfiguration` block for `MorkeTunnel (macOS)` as of
-`MARKETING_VERSION = 27.0.0` / `CURRENT_PROJECT_VERSION = 4`:
+Use the following Release settings for `MorkeTunnel (macOS)`, with the
+version and build number from § 3. Substitute your own signing team,
+profile and identifiers.
 
 ```
 CLANG_COVERAGE_MAPPING                  = NO
@@ -453,7 +429,7 @@ CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO
 CODE_SIGN_ENTITLEMENTS                  = "MorkeTunnel/MorkeTunnel-macOS.entitlements"
 "CODE_SIGN_IDENTITY[sdk=macosx*]"       = "Developer ID Application"
 CODE_SIGN_STYLE                         = Manual
-CURRENT_PROJECT_VERSION                 = 4
+CURRENT_PROJECT_VERSION                 = 18
 DEAD_CODE_STRIPPING                     = YES
 DEVELOPMENT_TEAM                        = ""
 "DEVELOPMENT_TEAM[sdk=macosx*]"         = VM3XX8889Q
@@ -465,7 +441,7 @@ LD_RUNPATH_SEARCH_PATHS                 = ("$(inherited)",
                                            "@executable_path/../Frameworks",
                                            "@loader_path/../Frameworks")
 MACOSX_DEPLOYMENT_TARGET                = 14.0
-MARKETING_VERSION                       = 27.0.0
+MARKETING_VERSION                       = 27.3.0
 MORKE_APP_GROUP                         = group.tech.twodice.morke
 MORKE_DISPLAY_NAME                      = Morke
 MORKE_KEYCHAIN_GROUP                    = tech.morke.shared
@@ -485,13 +461,11 @@ SWIFT_VERSION                           = 6.0
 ```
 
 `INFOPLIST_FILE` is the Morke tree's path; the file is published as
-`macOS/MorkeTunnel-macOS-Info.plist` ([MANIFEST.md](MANIFEST.md) block B). The
+`macOS/MorkeTunnel-macOS-Info.plist` ([MANIFEST.md](MANIFEST.md) section B). The
 `MORKE_*` settings are expanded into the entitlements and the `Info.plist` below.
-`CURRENT_PROJECT_VERSION` is the line that moves between releases (one build
-counter serves both platforms); at build `5` every other line above is unchanged.
 
-**Debug builds a development variant, "Morke Dev", that is not conveyed.** It
-differs from Release in these lines and nothing else:
+**Debug builds a development variant, "Morke Dev".** These target settings
+differ from Release.
 
 ```
 "CODE_SIGN_IDENTITY[sdk=macosx*]"       (not set)
@@ -508,19 +482,13 @@ PROVISIONING_PROFILE_SPECIFIER          (neither form set)
 `MorkeShared` selects the matching Debug identifiers with `#if os(macOS) && DEBUG`,
 so the settings and the code must move together.
 
-**Three of these are load-bearing on macOS:**
+The Release product takes its name from `PRODUCT_BUNDLE_IDENTIFIER`, giving
+`tech.twodice.morke.tunnel.systemextension`. Debug keeps that product name
+and uses the development bundle identifier shown above.
 
-- **`PRODUCT_NAME` resolves to `tech.twodice.morke.tunnel`** in both configurations. An embedded
-  system extension's bundle name must equal its bundle identifier for macOS to
-  activate it, so the product is `tech.twodice.morke.tunnel.systemextension`.
-- **`MORKE_NE_PROVIDER = packet-tunnel-provider-systemextension`** in Release. A
-  Developer ID signed system extension claims the `-systemextension` form of the
-  Network Extension entitlement; an Apple Development profile allows the plain
-  `packet-tunnel-provider` only, which is why Debug differs.
-- **`ENABLE_HARDENED_RUNTIME = YES`** with the Developer ID identity: Apple
-  notarizes nothing distributed outside the App Store without the hardened runtime.
-
-As on iOS, the target sets no `SWIFT_DEFAULT_ACTOR_ISOLATION` (§ 3).
+For Developer ID builds use `packet-tunnel-provider-systemextension` and
+the hardened runtime. The development profile uses `packet-tunnel-provider`.
+As on iOS and tvOS, leave `SWIFT_DEFAULT_ACTOR_ISOLATION` unset.
 
 ### What the macOS target compiles and links
 
@@ -529,11 +497,10 @@ synchronized group:
 
 | Compiled | From |
 |---|---|
-| `PacketTunnelProvider.swift`, `SingBoxTunnel.swift`, `ExtensionPlatformInterface.m`, `MorkeTunnelNetHelpers.c` | `MorkeTunnel/`, with its headers and bridging header |
+| `PacketTunnelProvider.swift`, `SingBoxTunnel.swift`, `TunnelAnalytics.swift`, `ExtensionPlatformInterface.m`, `MorkeTunnelNetHelpers.c` | `MorkeTunnel/`, with its headers and bridging header |
 | `main.swift` | `MorkeTunnelMac/`, the host above |
 
-`MorkeTunnel/TunnelAnalytics.swift` is the iOS extension's alone. The target
-bundles no resources.
+The Mac target's Copy Bundle Resources phase is empty.
 
 | Link | Kind |
 |---|---|
@@ -570,33 +537,28 @@ com.apple.security.network.server               = true
 keychain-access-groups                          = [$(AppIdentifierPrefix)$(MORKE_KEYCHAIN_GROUP)]
 ```
 
-### The behavioural split
+### How the configuration reaches each extension
 
-The one behavioural difference the sources encode is that the macOS system
-extension runs sandboxed **as root**, in the system context, where neither the
-user's data-protection keychain nor the login keychain is reachable (so it makes
-no `SecItem` call at all) and the App Group container it reaches is root's. So on
-macOS the tunnel configuration never travels in `providerConfiguration`, whose
-store every local account can read: the app puts it over the extension's XPC
-service (the host above), and the extension keeps it in a `0600` cache in its own
-container. On iOS it lives in the shared Keychain. On both, `providerConfiguration`
-carries only a non-secret flag. `AppGroup`, `SharedKeychain`, `TunnelConfigCache`,
-`TunnelControl`, `PacketTunnelProvider` and `main.swift` carry that split.
+On the Mac the app puts the configuration over XPC. The system extension
+keeps it in a `0600` cache in its own container. The app writes an empty
+`providerConfiguration` dictionary. See `MorkeTunnelMac/main.swift`,
+`MorkeShared/TunnelControl.swift` and `MorkeShared/TunnelConfigCache.swift`.
+
+On iOS and tvOS the app puts `configInKeychain = true` in
+`providerConfiguration`. The extension reads the configuration from the
+shared Keychain. On Apple TV a paired device credential can admit a start
+when there is no activation key. The checks are in `PacketTunnelProvider.swift`
+and `MorkeShared/AppGroup.swift`.
 
 ---
 
 ## 5. What is deliberately absent
 
-This repository contains no network client. The extension's own code — every
-file in `MorkeTunnel/` and `MorkeShared/` — has no `URLSession`, no API base URL
-and no credential of its own; it reads a configuration the app placed for it and
-hands it to libbox.
+The extension has no client for the Morke API. The sources in `MorkeTunnel/`,
+`MorkeTunnelMac/` and `MorkeShared/` contain no `URLSession` or API base URL.
+Each extension reads the configuration the app left for it and passes it
+to libbox.
 
-The engine is a different matter, and it is said plainly here because an earlier
-version of this file got it wrong. sing-box carries an HTTP client of its own for
-downloading remote rule-sets, and besides its default Go implementation that
-includes one built on `NSURLSession` (sing-box's `apple` HTTP engine) — so the
-shipped binary **does** reference `NSURLSession`, and has since `v1.13.13`. Neither
-is a control-plane client: they fetch only what a configuration names, and the
-configurations this app hands over select neither engine explicitly, which leaves
-Go's. See [README.md § Provenance](README.md#provenance-and-what-it-does-not-prove).
+The engine has its own HTTP client for remote rule-sets. Its Apple
+implementation uses `NSURLSession`, so that name can appear in the linked
+binary. See [README.md § Provenance](README.md#provenance-and-what-it-does-not-prove).

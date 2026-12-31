@@ -43,6 +43,8 @@ typedef enum {
 
 bool morke_is_physical_interface(const char *name, unsigned int flags);
 
+bool morke_is_bridge_interface(const char *name, unsigned int flags);
+
 int32_t morke_interface_type_for_name(const char *name);
 
 int morke_ipv4_netmask_prefix(const struct sockaddr *netmask);
@@ -54,6 +56,19 @@ bool morke_ipv6_is_link_local(const struct sockaddr *addr);
 uint64_t morke_counter_delta(uint64_t previous, uint64_t current);
 
 bool morke_stop_is_kill_switch_block(bool include_all_networks, long stop_reason);
+
+#define MORKE_MAX_INCLUDED_ROUTES 3
+
+typedef struct {
+    const char *address;
+    const char *ipv4_mask;
+    int         prefix;
+} MorkeIncludedRoute;
+
+bool morke_claims_default_halves(bool include_all_networks, bool enforce_routes);
+
+size_t morke_included_routes(int family, bool claims_halves,
+                             MorkeIncludedRoute routes[MORKE_MAX_INCLUDED_ROUTES]);
 
 #ifdef __cplusplus
 }

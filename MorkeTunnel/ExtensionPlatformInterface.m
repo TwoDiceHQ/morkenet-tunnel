@@ -38,10 +38,17 @@
 #include <string.h>
 #include <errno.h>
 
+#include "MorkeDefaultInterface.h"
 #include "MorkeTunnelNetHelpers.h"
 
 #ifndef IPV6_BOUND_IF
 #define IPV6_BOUND_IF 125
+#endif
+
+#if TARGET_OS_OSX
+static const bool kMorkeBridgeCanLead = true;
+#else
+static const bool kMorkeBridgeCanLead = false;
 #endif
 
 static os_log_t MorkeTunnelLog(void) {
@@ -72,6 +79,33 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
 }
 
 #endif
+
+static NSArray<NEIPv4Route *> *MorkeIncludedIPv4Routes(bool claimsHalves) {
+    MorkeIncludedRoute claimed[MORKE_MAX_INCLUDED_ROUTES];
+    size_t count = morke_included_routes(AF_INET, claimsHalves, claimed);
+    NSMutableArray<NEIPv4Route *> *routes = [NSMutableArray arrayWithCapacity:count];
+    for (size_t i = 0; i < count; i++) {
+        [routes addObject:claimed[i].prefix == 0
+            ? [NEIPv4Route defaultRoute]
+            : [[NEIPv4Route alloc] initWithDestinationAddress:@(claimed[i].address)
+                                                   subnetMask:@(claimed[i].ipv4_mask)]];
+    }
+    return routes;
+}
+
+static NSArray<NEIPv6Route *> *MorkeIncludedIPv6Routes(bool claimsHalves) {
+    MorkeIncludedRoute claimed[MORKE_MAX_INCLUDED_ROUTES];
+    size_t count = morke_included_routes(AF_INET6, claimsHalves, claimed);
+    NSMutableArray<NEIPv6Route *> *routes = [NSMutableArray arrayWithCapacity:count];
+    for (size_t i = 0; i < count; i++) {
+        [routes addObject:claimed[i].prefix == 0
+            ? [NEIPv6Route defaultRoute]
+            : [[NEIPv6Route alloc] initWithDestinationAddress:@(claimed[i].address)
+                                          networkPrefixLength:@(claimed[i].prefix)]];
+    }
+    return routes;
+}
+
 #define kMorkeTunnelErrorDomain @"SingBoxTunnel"
 
 @interface EXTStringIterator : NSObject <LibboxStringIterator>
@@ -128,6 +162,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
 @property (atomic, strong)    id<LibboxInterfaceUpdateListener>     interfaceListener;
 @property (nonatomic, strong) dispatch_queue_t                      monitorQueue;
 @property (atomic, copy)      NSString                             *myInterfaceName;
+@property (nonatomic, copy)   BOOL                                (^admitsSettings)(void);
 @end
 
 @implementation ExtensionPlatformInterface
@@ -136,10 +171,12 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
     os_log(MorkeTunnelLog(), "singbox: image +load");
 }
 
-- (instancetype)initWithProvider:(NEPacketTunnelProvider *)provider {
+- (instancetype)initWithProvider:(NEPacketTunnelProvider *)provider
+                  admitsSettings:(BOOL (^)(void))admitsSettings {
     self = [super init];
     if (self) {
         _provider     = provider;
+        _admitsSettings = [admitsSettings copy];
         _monitorQueue = dispatch_queue_create("tech.twodice.morke.tunnel.monitor",
                                               DISPATCH_QUEUE_SERIAL);
         atomic_init(&_currentIfaceIndex, 0);
@@ -186,9 +223,19 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
     NEPacketTunnelNetworkSettings *settings =
         [[NEPacketTunnelNetworkSettings alloc] initWithTunnelRemoteAddress:@"127.0.0.1"];
     settings.MTU = @([options getMTU]);
-#if TARGET_OS_OSX
-    BOOL allowsExcludedRoutes = !provider.protocolConfiguration.includeAllNetworks;
+#if TARGET_OS_TV
+    bool claimsHalves = false;
+#else
+    NEVPNProtocol *profile = provider.protocolConfiguration;
+    bool claimsHalves = morke_claims_default_halves(profile.includeAllNetworks, profile.enforceRoutes);
 #endif
+#if TARGET_OS_OSX
+    BOOL allowsExcludedRoutes = !profile.includeAllNetworks && !profile.enforceRoutes;
+#endif
+    if (claimsHalves && [options getAutoRoute]) {
+        os_log(MorkeTunnelLog(),
+               "[sing-box] openTun: the profile enforces routes, each default route claimed also as its two halves (T-CFG-84)");
+    }
 
     NSMutableArray<NSString *> *v4Addrs = [NSMutableArray array];
     NSMutableArray<NSString *> *v4Masks = [NSMutableArray array];
@@ -204,7 +251,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
         NEIPv4Settings *ipv4 = [[NEIPv4Settings alloc] initWithAddresses:v4Addrs
                                                              subnetMasks:v4Masks];
         if ([options getAutoRoute]) {
-            ipv4.includedRoutes = @[[NEIPv4Route defaultRoute]];
+            ipv4.includedRoutes = MorkeIncludedIPv4Routes(claimsHalves);
         }
 #if TARGET_OS_OSX
         NSMutableArray<NEIPv4Route *> *v4Excluded = [NSMutableArray array];
@@ -231,7 +278,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
                    (unsigned long)v4Excluded.count);
         } else if (v4Excluded.count > 0) {
             os_log_error(MorkeTunnelLog(),
-                         "[sing-box] openTun: IPv4 route exclusions ignored, includeAllNetworks is on (T-MAC-29)");
+                         "[sing-box] openTun: IPv4 route exclusions ignored, includeAllNetworks or enforceRoutes is on (T-MAC-29)");
         }
 #endif
         settings.IPv4Settings = ipv4;
@@ -251,7 +298,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
         NEIPv6Settings *ipv6 = [[NEIPv6Settings alloc] initWithAddresses:v6Addrs
                                                     networkPrefixLengths:v6Prefixes];
         if ([options getAutoRoute]) {
-            ipv6.includedRoutes = @[[NEIPv6Route defaultRoute]];
+            ipv6.includedRoutes = MorkeIncludedIPv6Routes(claimsHalves);
         }
 #if TARGET_OS_OSX
         NSMutableArray<NEIPv6Route *> *v6Excluded = [NSMutableArray array];
@@ -278,7 +325,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
                    (unsigned long)v6Excluded.count);
         } else if (v6Excluded.count > 0) {
             os_log_error(MorkeTunnelLog(),
-                         "[sing-box] openTun: IPv6 route exclusions ignored, includeAllNetworks is on (T-MAC-29)");
+                         "[sing-box] openTun: IPv6 route exclusions ignored, includeAllNetworks or enforceRoutes is on (T-MAC-29)");
         }
 #endif
         settings.IPv6Settings = ipv6;
@@ -307,6 +354,16 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
             *error = [NSError errorWithDomain:kMorkeTunnelErrorDomain code:14
                                      userInfo:@{NSLocalizedDescriptionKey:
                                                     @"no usable DNS servers under auto_route"}];
+        }
+        return NO;
+    }
+
+    if (!self.admitsSettings()) {
+        os_log(MorkeTunnelLog(), "[sing-box] openTun: a stop came first, the tunnel settings are not asked for (T-CFG-86)");
+        if (error) {
+            *error = [NSError errorWithDomain:kMorkeTunnelErrorDomain code:15
+                                     userInfo:@{NSLocalizedDescriptionKey:
+                                                    @"the tunnel is stopping"}];
         }
         return NO;
     }
@@ -363,7 +420,7 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
 
 - (BOOL)autoDetectInterfaceControl:(int32_t)fd error:(NSError **)error {
     int32_t ifindex = atomic_load(&_currentIfaceIndex);
-    if (ifindex == 0) return YES;
+    if (ifindex <= 0) return YES;
 
     uint32_t uindex = (uint32_t)ifindex;
 
@@ -397,21 +454,30 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
-        __block NSString *name  = @"";
-        __block int32_t  index  = 0;
+        nw_path_status_t status = nw_path_get_status(path);
+        __block MorkeDefaultInterface choice = morke_no_default_interface();
         nw_path_enumerate_interfaces(path, ^bool(nw_interface_t iface) {
-            const char *cName = nw_interface_get_name(iface);
-            if (cName) {
-                name  = [NSString stringWithUTF8String:cName];
-                index = (int32_t)nw_interface_get_index(iface);
-            }
-            return false;
+            return !morke_take_default_interface(status,
+                                                 nw_interface_get_name(iface),
+                                                 nw_interface_get_index(iface),
+                                                 kMorkeBridgeCanLead,
+                                                 &choice);
         });
 
-        atomic_store(&strongSelf->_currentIfaceIndex, index);
+        NSString *name  = [NSString stringWithUTF8String:choice.name] ?: @"";
+        int32_t   index = choice.index;
+        BOOL      found = index != MORKE_NO_INTERFACE_INDEX;
+        if (atomic_exchange(&strongSelf->_currentIfaceIndex, index) != index) {
+            if (found) {
+                os_log(MorkeTunnelLog(), "[sing-box] default interface: %{public}s, index %d",
+                       choice.name, index);
+            } else {
+                os_log(MorkeTunnelLog(), "[sing-box] default interface: none, path status %d", (int)status);
+            }
+        }
 
-        BOOL isExpensive   = nw_path_is_expensive(path);
-        BOOL isConstrained = nw_path_is_constrained(path);
+        BOOL isExpensive   = found && nw_path_is_expensive(path);
+        BOOL isConstrained = found && nw_path_is_constrained(path);
         [strongSelf.interfaceListener updateDefaultInterface:name
                                              interfaceIndex:index
                                                 isExpensive:isExpensive
@@ -448,13 +514,15 @@ static BOOL MorkeIsTailscaleRange(LibboxRoutePrefix *rp, int family) {
     NSMutableDictionary<NSString *, NSNumber *> *flagsByName = [NSMutableDictionary dictionary];
 
     NSString *myTUN = self.myInterfaceName;
+    int32_t defaultIndex = atomic_load(&_currentIfaceIndex);
 
     for (struct ifaddrs *ifa = addrs; ifa != NULL; ifa = ifa->ifa_next) {
         if (!ifa->ifa_name) continue;
         const char   *cname = ifa->ifa_name;
         unsigned int  flags = ifa->ifa_flags;
 
-        if (!morke_is_physical_interface(cname, flags)) continue;
+        uint32_t bridgeIndex = morke_is_bridge_interface(cname, flags) ? if_nametoindex(cname) : 0;
+        if (!morke_engine_lists_interface(cname, flags, bridgeIndex, defaultIndex)) continue;
 
         NSString *name = [NSString stringWithUTF8String:cname];
         if (myTUN.length && [name isEqualToString:myTUN]) continue;

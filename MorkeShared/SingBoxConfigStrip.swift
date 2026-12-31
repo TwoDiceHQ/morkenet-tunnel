@@ -60,7 +60,11 @@ public nonisolated enum SingBoxConfigStrip {
         case serializationFailed
     }
 
-    public static func strip(_ config: SingBoxConfig, cachePath: String = defaultCachePath) throws -> Stripped? {
+    public static func strip(
+        _ config: SingBoxConfig,
+        cachePath: String = defaultCachePath,
+        removingCacheFile: Bool = true
+    ) throws -> Stripped? {
         guard var root = (try? JSONSerialization.jsonObject(with: config.raw)) as? [String: Any] else {
             throw Failure.malformedConfig
         }
@@ -94,7 +98,8 @@ public nonisolated enum SingBoxConfigStrip {
             }
         }
 
-        if var experimental = root["experimental"] as? [String: Any],
+        if removingCacheFile,
+           var experimental = root["experimental"] as? [String: Any],
            let cacheFile = experimental["cache_file"] as? [String: Any],
            Set(cacheFile.keys) == ["enabled", "path"],
            (cacheFile["enabled"] as? Bool) == true,
@@ -115,5 +120,95 @@ public nonisolated enum SingBoxConfigStrip {
         Set(entry.keys) == ["type", "tag", "format", "path"]
             && (entry["type"] as? String) == "local"
             && (entry["format"] as? String) == "binary"
+    }
+}
+
+public nonisolated struct FailedEngineStart: Sendable, Equatable {
+    public let namesList: Bool
+    public let namesCacheFile: Bool
+
+    public init(engineMessage: String) {
+        namesCacheFile = engineMessage.contains("initialize cache-file: ")
+        guard let list = engineMessage.range(of: "initialize router: parse rule-set["),
+              let index = engineMessage.range(of: "]: ", range: list.upperBound..<engineMessage.endIndex) else {
+            namesList = false
+            return
+        }
+        let cause = engineMessage[index.upperBound...]
+        namesList = !cause.contains("open /") && !cause.contains("read /")
+    }
+
+    public func refusesList(secondStartStood: Bool) -> Bool {
+        namesList && secondStartStood
+    }
+
+    public enum Stage: String, Sendable, CaseIterable {
+        case commandServer = "command-server"
+        case decodeConfig = "decode-config"
+        case ruleSet = "rule-set"
+        case router
+        case dns
+        case network
+        case inbound
+        case outbound
+        case cacheFile = "cache-file"
+        case routerStart = "router-start"
+        case dnsStart = "dns-start"
+        case networkStart = "network-start"
+        case inboundStart = "inbound-start"
+        case outboundStart = "outbound-start"
+        case other
+
+        private static let servicePrefix = "start or reload service: "
+
+        private static let phrases: [(prefix: String, stage: Stage)] = [
+            ("decode config: ", .decodeConfig),
+            ("initialize router: parse rule-set[", .ruleSet),
+            ("initialize router: ", .router),
+            ("initialize DNS router: ", .dns),
+            ("initialize dns router: ", .dns),
+            ("initialize DNS server[", .dns),
+            ("default DNS server not found: ", .dns),
+            ("initialize network manager: ", .network),
+            ("initialize inbound[", .inbound),
+            ("initialize outbound[", .outbound),
+            ("default outbound not found: ", .outbound),
+            ("initialize cache-file: ", .cacheFile),
+        ]
+
+        private static let phases = ["initialize ", "start ", "post-start ", "finish-start "]
+
+        private static let components: [(name: String, stage: Stage)] = [
+            ("router: ", .routerStart),
+            ("dns-router: ", .dnsStart),
+            ("dns-transport: ", .dnsStart),
+            ("network: ", .networkStart),
+            ("inbound: ", .inboundStart),
+            ("outbound: ", .outboundStart),
+        ]
+
+        public init(engineMessage: String) {
+            guard engineMessage.hasPrefix(Self.servicePrefix) else {
+                self = engineMessage.hasPrefix("listen command server: ") ? .commandServer : .other
+                return
+            }
+            let cause = engineMessage.dropFirst(Self.servicePrefix.count)
+            if let known = Self.phrases.first(where: { cause.hasPrefix($0.prefix) }) {
+                self = known.stage
+                return
+            }
+            guard let phase = Self.phases.first(where: { cause.hasPrefix($0) }) else {
+                self = .other
+                return
+            }
+            let component = cause.dropFirst(phase.count)
+            self = Self.components.first { component.hasPrefix($0.name) }?.stage ?? .other
+        }
+    }
+
+    public static func summary(of error: Error) -> String {
+        let error = error as NSError
+        let stage = Stage(engineMessage: error.localizedDescription)
+        return "domain \(error.domain) code \(error.code) stage \(stage.rawValue)"
     }
 }

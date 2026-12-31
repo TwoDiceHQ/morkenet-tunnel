@@ -40,6 +40,9 @@
 
 #if os(macOS)
 import Foundation
+#if MORKE_MAC_LIVE_CHANGE
+import OSLog
+#endif
 
 @objc(MorkeTunnelControl)
 public protocol TunnelControlXPC {
@@ -49,6 +52,16 @@ public protocol TunnelControlXPC {
     func state(reply: @escaping (Bool, Data?, Bool) -> Void)
     @objc optional func analytics(account: Data, reply: @escaping (Data?) -> Void)
     @objc optional func eraseAnalytics(account: Data, kind: Int, reply: @escaping (Int) -> Void)
+    #if MORKE_PROFILE_CONFIRM
+    @objc optional func copies(reply: @escaping (Data?, Bool) -> Void)
+    #endif
+    #if MORKE_MAC_LIVE_CHANGE
+    #if MORKE_MAC_ARMED_CHANGE
+    @objc optional func changeLive(configID: Data, checking: Bool, reply: @escaping (Int) -> Void)
+    #else
+    @objc optional func changeLive(reply: @escaping (Int) -> Void)
+    #endif
+    #endif
 }
 
 public nonisolated enum TunnelControl {
@@ -98,6 +111,18 @@ public nonisolated enum TunnelControl {
             self.putByCaller = putByCaller
         }
     }
+
+    #if MORKE_PROFILE_CONFIRM
+    public struct Copies: Sendable, Equatable {
+        public let held: Data?
+        public let isRestGone: Bool
+
+        public init(held: Data?, isRestGone: Bool) {
+            self.held = held
+            self.isRestGone = isRestGone
+        }
+    }
+    #endif
 
     public enum PutReply: Int, Sendable, Equatable {
         case cached        = 0
@@ -276,11 +301,14 @@ public nonisolated enum TunnelControl {
         case state(held: Bool)
         case analytics(answered: Bool)
         case eraseAnalytics(TunnelControl.AnalyticsErase?, TunnelControl.EraseAnalyticsReply)
+        #if MORKE_PROFILE_CONFIRM
+        case copies(isHeld: Bool, isRestGone: Bool)
+        #endif
     }
 
     public static let exitDelayAfterStop: DispatchTimeInterval = .milliseconds(500)
     public static let idleExitInterval: Duration = .seconds(30)
-    public static let providerStarts = StartCounter()
+    public static let providerStarts = StartCounter(exitOnFailure: { exit(EXIT_SUCCESS) })
 
     public static func idleExitDue(tunnelRunning: Bool, requestsInFlight: Int, sinceLastRequest: Duration,
                                    startPending: Bool) -> Bool {
@@ -298,31 +326,78 @@ public nonisolated enum TunnelControl {
 
     public final class StartCounter: @unchecked Sendable {
         private let lock = NSLock()
-        private var starts = 0
-        private var tunnels = 0
+        private var generation = 0
+        private var latestTunnel: Int?
         private var runningTunnel: Int?
+        private let exitOnFailure: (@Sendable () -> Void)?
+        private var pendingFailure: Int?
         private var requestsInFlight = 0
         private var lastRequest: SuspendingClock.Instant
 
-        public init(now: SuspendingClock.Instant = .now) {
+        public init(now: SuspendingClock.Instant = .now, exitOnFailure: (@Sendable () -> Void)? = nil) {
             lastRequest = now
+            self.exitOnFailure = exitOnFailure
         }
 
         public func noteStart() {
-            lock.lock(); starts += 1; lock.unlock()
+            lock.withLock {
+                generation += 1
+                latestTunnel = nil
+            }
+        }
+
+        fileprivate func notePut() {
+            lock.withLock {
+                generation += 1
+                if runningTunnel == nil { latestTunnel = nil }
+            }
         }
 
         public func tunnelBegins() -> Int {
             lock.lock(); defer { lock.unlock() }
-            tunnels += 1
-            runningTunnel = tunnels
-            return tunnels
+            generation += 1
+            latestTunnel = generation
+            runningTunnel = generation
+            return generation
         }
 
         public func tunnelEnds(_ tunnel: Int?) {
             lock.lock(); defer { lock.unlock() }
-            if let tunnel, runningTunnel == tunnel { runningTunnel = nil }
+            guard let tunnel, runningTunnel == tunnel else { return }
+            runningTunnel = nil
+            scheduleFailureExit(since: tunnel)
         }
+
+        public func stopBegins(_ tunnel: Int?) -> Int? {
+            lock.withLock {
+                guard tunnel == latestTunnel else { return nil }
+                latestTunnel = nil
+                generation += 1
+                return generation
+            }
+        }
+
+        private func scheduleFailureExit(since mark: Int) {
+            guard let exitOnFailure, generation == mark, latestTunnel != nil, runningTunnel == nil,
+                  pendingFailure != mark else { return }
+            pendingFailure = mark
+            TunnelControl.queue.asyncAfter(deadline: .now() + TunnelControl.exitDelayAfterStop) { [self] in
+                exitUnlessStarted(since: mark) {
+                    pendingFailure = nil
+                    if requestsInFlight == 0 {
+                        exitOnFailure()
+                    } else {
+                        scheduleFailureExit(since: mark)
+                    }
+                }
+            }
+        }
+
+        #if MORKE_MAC_LIVE_CHANGE
+        fileprivate func liveChangeFailed(since mark: Int) {
+            lock.withLock { scheduleFailureExit(since: mark) }
+        }
+        #endif
 
         public func requestBegins() {
             lock.lock(); requestsInFlight += 1; lock.unlock()
@@ -337,8 +412,9 @@ public nonisolated enum TunnelControl {
         @discardableResult
         public func exitIfIdle(since mark: Int, now: SuspendingClock.Instant = .now, exit: () -> Void) -> Bool {
             lock.lock(); defer { lock.unlock() }
-            guard TunnelControl.idleExitDue(tunnelRunning: runningTunnel != nil, requestsInFlight: requestsInFlight,
-                                            sinceLastRequest: now - lastRequest, startPending: starts != mark)
+            guard pendingFailure != generation,
+                  TunnelControl.idleExitDue(tunnelRunning: runningTunnel != nil, requestsInFlight: requestsInFlight,
+                                            sinceLastRequest: now - lastRequest, startPending: generation != mark)
             else { return false }
             exit()
             return true
@@ -346,18 +422,13 @@ public nonisolated enum TunnelControl {
 
         public func mark() -> Int {
             lock.lock(); defer { lock.unlock() }
-            return starts
-        }
-
-        public func noStart(since mark: Int) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            return starts == mark
+            return generation
         }
 
         @discardableResult
-        public func exitUnlessStarted(since mark: Int, exit: () -> Void) -> Bool {
+        public func exitUnlessStarted(since mark: Int?, exit: () -> Void) -> Bool {
             lock.lock(); defer { lock.unlock() }
-            guard starts == mark else { return false }
+            guard generation == mark else { return false }
             exit()
             return true
         }
@@ -379,13 +450,21 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     }
 
     public func put(config: Data, killSwitch: Bool, account: Data, reply: @escaping (Int) -> Void) {
+        #if MORKE_MAC_LIVE_CHANGE
+        put(config: config, killSwitch: killSwitch, account: account, during: TunnelControl.liveChange, reply: reply)
+        #else
+        store(config, killSwitch: killSwitch, account: account, reply: reply)
+        #endif
+    }
+
+    private func store(_ config: Data, killSwitch: Bool, account: Data, reply: (Int) -> Void) {
         starts.requestBegins()
         defer { starts.requestEnds() }
         let outcome = TunnelControl.queue.sync {
             let outcome = TunnelConfigCache.acceptPut(config: config, killSwitch: killSwitch, account: account,
                                                       putter: caller, container: container)
             if outcome == .cached {
-                starts.noteStart()
+                starts.notePut()
                 TunnelControl.clearDeletionMark(user: caller, account: account, container: container)
             }
             return outcome
@@ -407,9 +486,17 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
     public func setKillSwitch(on: Bool, reply: @escaping (Int) -> Void) {
         starts.requestBegins()
         defer { starts.requestEnds() }
+        #if MORKE_MAC_ARMED_CHANGE && MORKE_MAC_LIVE_CHANGE
+        let outcome = TunnelControl.queue.sync { () -> TunnelConfigCache.KillSwitchOutcome in
+            let state = TunnelConfigCache.state(caller: caller, container: container)
+            guard !state.held || state.putByCaller else { return .failed(errno: nil) }
+            return TunnelConfigCache.acceptKillSwitch(on, container: container)
+        }
+        #else
         let outcome = TunnelControl.queue.sync {
             TunnelConfigCache.acceptKillSwitch(on, container: container)
         }
+        #endif
         report(.killSwitch(on: on, outcome))
         reply(TunnelControl.KillSwitchReply(outcome).rawValue)
     }
@@ -448,7 +535,392 @@ public final class TunnelControlService: NSObject, TunnelControlXPC, Sendable {
         report(.eraseAnalytics(kind, outcome))
         reply(outcome.rawValue)
     }
+
+    #if MORKE_PROFILE_CONFIRM
+    public func copies(reply: @escaping (Data?, Bool) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
+        let copies = TunnelControl.queue.sync {
+            TunnelConfigCache.copies(caller: caller, container: container)
+        }
+        report(.copies(isHeld: copies.held != nil, isRestGone: copies.isRestGone))
+        reply(copies.held, copies.isRestGone)
+    }
+    #endif
+
+    #if MORKE_MAC_LIVE_CHANGE
+    func put(config: Data, killSwitch: Bool, account: Data, during change: TunnelControl.LiveChange,
+             reply: (Int) -> Void) {
+        starts.requestBegins()
+        defer { starts.requestEnds() }
+        #if MORKE_MAC_ARMED_CHANGE
+        let result = TunnelControl.queue.sync { () -> TunnelConfigCache.PutOutcome in
+            guard change.allowsPut(caller: caller, account: account, killSwitch: killSwitch, container: container) else {
+                return .refused(.writeFailed, errno: nil)
+            }
+            guard change.admits(config, killSwitch: killSwitch) else { return .refused(.invalidConfig, errno: nil) }
+            let outcome = TunnelConfigCache.acceptPut(config: config, killSwitch: killSwitch, account: account,
+                                                      putter: caller, container: container)
+            if outcome == .cached {
+                starts.notePut()
+                TunnelControl.clearDeletionMark(user: caller, account: account, container: container)
+            }
+            return outcome
+        }
+        report(.put(result))
+        reply(TunnelControl.PutReply(result).rawValue)
+        #else
+        guard change.admits(config, killSwitch: killSwitch) else {
+            reply(TunnelControl.PutReply.invalidConfig.rawValue)
+            return
+        }
+        store(config, killSwitch: killSwitch, account: account, reply: reply)
+        #endif
+    }
+
+    #if MORKE_MAC_ARMED_CHANGE
+    public func changeLive(configID: Data, checking: Bool, reply: @escaping (Int) -> Void) {
+        changeLive(over: TunnelControl.liveChange, configID: configID, checking: checking, reply: reply)
+    }
+    #else
+    public func changeLive(reply: @escaping (Int) -> Void) {
+        changeLive(over: TunnelControl.liveChange, reply: reply)
+    }
+    #endif
+
+    func changeLive(over change: TunnelControl.LiveChange, configID: Data? = nil, checking: Bool = false,
+                    reply: @escaping (Int) -> Void) {
+        starts.requestBegins()
+        let mark = starts.mark()
+        nonisolated(unsafe) let reply = reply
+        change.ask(caller: caller, container: container, configID: configID, checking: checking) { [starts] outcome in
+            if outcome == .failed {
+                reply(outcome.rawValue)
+                starts.liveChangeFailed(since: mark)
+                starts.requestEnds()
+            } else {
+                starts.requestEnds()
+                reply(outcome.rawValue)
+            }
+        }
+    }
+    #endif
 }
+
+#if MORKE_MAC_LIVE_CHANGE
+public protocol LiveChangeEngine: AnyObject, Sendable {
+    var isStopped: Bool { get }
+    #if MORKE_MAC_ARMED_CHANGE
+    var stoppedForFailure: Bool { get }
+    func confirm() -> Bool
+    #endif
+    func check(_ configJSON: String) throws
+    func close() -> Bool
+    func start(_ configJSON: String) throws -> Bool
+    func end(_ error: any Error)
+}
+
+extension TunnelControl {
+    public static let liveChange = LiveChange()
+
+    public static func configID(_ config: Data) -> Data { TunnelConfigCache.sha256(config) }
+
+    public static func storedConfigID(container: URL? = nil) -> Data? {
+        guard let root = container ?? AppGroup.defaultContainer(),
+              let bytes = try? Data(contentsOf: TunnelConfigCache.url(in: root)),
+              let record = TunnelConfigCache.decode(bytes) else { return nil }
+        return configID(record.config)
+    }
+
+    #if MORKE_MAC_ARMED_CHANGE
+    public final class AppliedSettings: @unchecked Sendable {
+        public struct Request: Equatable, Sendable {
+            let mtu: Int32
+            let autoRoute: Bool
+            let ipv4: [String]
+            let ipv6: [String]
+            let dns: [String]
+
+            public init(mtu: Int32, autoRoute: Bool, ipv4: [String], ipv6: [String], dns: [String]) {
+                self.mtu = mtu
+                self.autoRoute = autoRoute
+                self.ipv4 = ipv4
+                self.ipv6 = ipv6
+                self.dns = dns
+            }
+        }
+
+        private let lock = NSLock()
+        private var current: (request: Request, descriptor: Int32, name: String)?
+
+        public init() {}
+
+        public func reuse(_ request: Request?, interface: (Int32) -> String?) -> Int32? {
+            lock.withLock {
+                guard let current, current.request == request, interface(current.descriptor) == current.name else {
+                    self.current = nil
+                    return nil
+                }
+                return current.descriptor
+            }
+        }
+
+        public func applied(_ request: Request?, descriptor: Int32, interface: String?) {
+            lock.withLock {
+                if let request, descriptor >= 0, let interface {
+                    current = (request, descriptor, interface)
+                } else {
+                    current = nil
+                }
+            }
+        }
+    }
+    #endif
+
+    public enum LiveChangeReply: Int, Sendable, Equatable {
+        case changed         = 0
+        case noTunnel        = 1
+        case busy            = 2
+        case nothingHeld     = 3
+        case notTheCallers   = 4
+        case needsNewSession = 5
+        case stopped         = 6
+        case failed          = 7
+    }
+
+    public final class LiveChange: @unchecked Sendable {
+        public struct Session: Sendable {
+            let engine: any LiveChangeEngine
+            let killSwitch: Bool
+            let numbers: URL?
+
+            var running: Data?
+
+            public init(engine: any LiveChangeEngine, killSwitch: Bool, numbers: URL?, running: Data? = nil) {
+                self.engine = engine
+                self.killSwitch = killSwitch
+                self.numbers = numbers
+                self.running = running
+            }
+        }
+
+        private enum Stage {
+            case noTunnel
+            case up(Session)
+            case changing(Session)
+
+            var session: Session? {
+                switch self {
+                case .noTunnel: nil
+                case .up(let session), .changing(let session): session
+                }
+            }
+        }
+
+        private enum Terms {
+            case config(TunnelConfigCache.Record, Data)
+            case refused(LiveChangeReply)
+        }
+
+        private static let log = Logger(subsystem: MorkeLog.subsystem, category: "tunnel")
+
+        private let lock = NSLock()
+        private var stage = Stage.noTunnel
+
+        public init() {}
+
+        public func tunnelIsUp(_ session: Session) {
+            lock.withLock {
+                if !session.engine.isStopped { stage = .up(session) }
+            }
+        }
+
+        public func tunnelStops(_ engine: any LiveChangeEngine) {
+            lock.withLock {
+                if stage.session?.engine === engine { stage = .noTunnel }
+            }
+        }
+
+        #if MORKE_MAC_ARMED_CHANGE
+        func allowsPut(caller: uid_t, account: Data, killSwitch: Bool, container: URL?) -> Bool {
+            let state = TunnelConfigCache.state(caller: caller, container: container)
+            switch lock.withLock({ stage }) {
+            case .noTunnel:
+                guard state.held, !state.putByCaller else { return true }
+                return !killSwitch && recordedKillSwitch(container: container) == false
+            case .changing: return false
+            case .up(let session):
+                guard !state.held || state.putByCaller && state.account == account else { return false }
+                guard let numbers = session.numbers else { return false }
+                return numbers == analyticsDirectory(user: caller, account: account, container: container)
+            }
+        }
+        #endif
+
+        func admits(_ config: Data, killSwitch: Bool) -> Bool {
+            guard let session = lock.withLock({ stage.session }),
+                  let runnable = try? SingBoxGVisorStack.forStart(SingBoxConfig(raw: config), includeAllNetworks: killSwitch),
+                  let configJSON = String(data: runnable.raw, encoding: .utf8) else { return true }
+            do {
+                try session.engine.check(configJSON)
+                return true
+            } catch {
+                Self.log.error("live change: the engine refuses the new config before anything is stored or stopped; the tunnel is untouched (T-CFG-92)")
+                return false
+            }
+        }
+
+        public func ask(caller: uid_t, container: URL? = nil, configID: Data? = nil, checking: Bool = false,
+                        reply: @escaping @Sendable (LiveChangeReply) -> Void) {
+            if checking {
+                let result = TunnelControl.queue.sync { () -> LiveChangeReply in
+                    switch lock.withLock({ stage }) {
+                    case .noTunnel: return .noTunnel
+                    case .changing: return .busy
+                    case .up(let session):
+                        switch Self.terms(of: session, caller: caller, container: container, expected: configID) {
+                        case .refused(let code): return code
+                        case .config(_, let id): return session.running == id ? .changed : .needsNewSession
+                        }
+                    }
+                }
+                reply(result)
+                return
+            }
+            let answer: @Sendable (LiveChangeReply) -> Void = { outcome in
+                Self.note(outcome)
+                reply(outcome)
+            }
+            let claim: Result<Session, Refused> = lock.withLock {
+                switch stage {
+                case .noTunnel:
+                    return .failure(Refused(reply: .noTunnel))
+                case .changing:
+                    return .failure(Refused(reply: .busy))
+                case .up(let session):
+                    stage = .changing(session)
+                    return .success(session)
+                }
+            }
+            switch claim {
+            case .failure(let refused):
+                answer(refused.reply)
+            case .success(let session):
+                Self.log.notice("live change: asked for, the session is to stay (T-CFG-92)")
+                DispatchQueue.global(qos: .userInitiated).async {
+                    answer(self.run(session, caller: caller, container: container, expected: configID))
+                }
+            }
+        }
+
+        private struct Refused: Error {
+            let reply: LiveChangeReply
+        }
+
+        private func run(_ session: Session, caller: uid_t, container: URL?, expected: Data?) -> LiveChangeReply {
+            let configJSON: String
+            var changed = session
+            switch TunnelControl.queue.sync(execute: { Self.terms(of: session, caller: caller, container: container, expected: expected) }) {
+            case .refused(let reply):
+                return move(session, to: .up(session)) ? reply : stopCame(to: session)
+            case .config(let stored, let id):
+                guard let runnable = try? SingBoxGVisorStack.forStart(SingBoxConfig(raw: stored.config), includeAllNetworks: stored.killSwitch),
+                      let json = String(data: runnable.raw, encoding: .utf8), !json.isEmpty else {
+                    return move(session, to: .up(session)) ? .nothingHeld : stopCame(to: session)
+                }
+                configJSON = json
+                changed.running = id
+            }
+            guard isOurs(session) else { return stopCame(to: session) }
+            Self.log.notice("live change: the former engine is told to end (T-CFG-92)")
+            guard session.engine.close(), isOurs(session) else { return stopCame(to: session) }
+            #if MORKE_MAC_ARMED_CHANGE
+            func invalidated() -> LiveChangeReply? {
+                let valid = TunnelControl.queue.sync {
+                    Self.terms(of: session, caller: caller, container: container, expected: changed.running)
+                }
+                guard case .refused(let reason) = valid else { return nil }
+                guard move(session, to: .noTunnel) else { return stopCame(to: session) }
+                session.engine.end(CancellationError())
+                return reason
+            }
+            if let refused = invalidated() { return refused }
+            guard isOurs(session) else { return stopCame(to: session) }
+            #endif
+            Self.log.notice("live change: the former engine is down, the new one starts on the stored config (T-CFG-92)")
+            do {
+                guard try session.engine.start(configJSON) else { return stopCame(to: session) }
+                #if MORKE_MAC_ARMED_CHANGE
+                if let refused = invalidated() { return refused }
+                guard isOurs(session), session.engine.confirm() else { return stopCame(to: session) }
+                #endif
+                guard move(session, to: .up(changed)) else { return stopCame(to: session) }
+                return .changed
+            } catch {
+                guard move(session, to: .noTunnel) else { return stopCame(to: session) }
+                Self.log.error("live change: the new engine did not start — \(FailedEngineStart.summary(of: error), privacy: .public) (T-CFG-92)")
+                session.engine.end(error)
+                return .failed
+            }
+        }
+
+        private func stopCame(to session: Session) -> LiveChangeReply {
+            tunnelStops(session.engine)
+            #if MORKE_MAC_ARMED_CHANGE
+            if session.engine.stoppedForFailure { return .failed }
+            #endif
+            return .stopped
+        }
+
+        private func isOurs(_ session: Session) -> Bool {
+            guard !session.engine.isStopped else { return false }
+            return lock.withLock { stage.session?.engine === session.engine }
+        }
+
+        private func move(_ session: Session, to next: Stage) -> Bool {
+            guard !session.engine.isStopped else { return false }
+            return lock.withLock {
+                guard case .changing(let running) = stage, running.engine === session.engine else { return false }
+                stage = next
+                return true
+            }
+        }
+
+        private static func terms(of session: Session, caller: uid_t, container: URL?, expected: Data?) -> Terms {
+            guard let root = container ?? AppGroup.defaultContainer(),
+                  let bytes = try? Data(contentsOf: TunnelConfigCache.url(in: root)),
+                  let record = TunnelConfigCache.decode(bytes) else { return .refused(.nothingHeld) }
+            guard record.putter == caller, let numbers = session.numbers,
+                  analyticsDirectory(user: caller, account: record.account, container: root) == numbers else { return .refused(.notTheCallers) }
+            let id = configID(record.config)
+            guard expected == nil || expected == id else { return .refused(.nothingHeld) }
+            guard record.killSwitch == session.killSwitch else { return .refused(.needsNewSession) }
+            return .config(record, id)
+        }
+
+        private static func note(_ outcome: LiveChangeReply) {
+            switch outcome {
+            case .changed:
+                log.notice("live change: the new engine runs in the session that was up (T-CFG-92)")
+            case .noTunnel:
+                log.notice("live change: refused, no tunnel is up (T-CFG-92)")
+            case .busy:
+                log.notice("live change: refused, another change is running (T-CFG-92)")
+            case .nothingHeld:
+                log.error("live change: the requested config is absent or was replaced (T-CFG-92)")
+            case .notTheCallers:
+                log.error("live change: the stored config or the session is another macOS user's or account's (T-CFG-92)")
+            case .needsNewSession:
+                log.notice("live change: refused, the Kill Switch is not the one this session began with; the tunnel is untouched (T-CFG-92)")
+            case .stopped:
+                log.notice("live change: a stop came first, nothing more is started (T-CFG-92)")
+            case .failed:
+                log.error("live change: the session ends as a failed one, the former config is not started again (T-CFG-92)")
+            }
+        }
+    }
+}
+#endif
 
 public final class TunnelControlListenerDelegate: NSObject, NSXPCListenerDelegate, Sendable {
     private let container: URL?

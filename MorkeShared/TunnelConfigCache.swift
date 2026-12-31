@@ -218,6 +218,36 @@ public nonisolated enum TunnelConfigCache {
         return TunnelControl.State(held: true, account: mine ? record.account : nil, putByCaller: mine)
     }
 
+    #if MORKE_PROFILE_CONFIRM
+    static let copyNames = Set(retiredNames + [stagingName, "configuration.json"])
+
+    public static func copies(caller: uid_t, container: URL? = nil) -> TunnelControl.Copies {
+        guard let container = container ?? AppGroup.defaultContainer() else {
+            return TunnelControl.Copies(held: nil, isRestGone: false)
+        }
+        for copy in lookForCopies(in: container).found {
+            _ = copy.withUnsafeFileSystemRepresentation { unlink($0!) }
+        }
+        let left = lookForCopies(in: container)
+        var held: Data?
+        if case .record(let record) = load(url(in: container)), record.putter == caller {
+            held = sha256(record.config)
+        }
+        return TunnelControl.Copies(held: held, isRestGone: left.found.isEmpty && left.isWhole)
+    }
+
+    private static func lookForCopies(in container: URL) -> (found: [URL], isWhole: Bool) {
+        var isWhole = true
+        let files = FileManager.default.enumerator(at: container, includingPropertiesForKeys: nil) { _, error in
+            if posixCode(of: error) != ENOENT { isWhole = false }
+            return true
+        }
+        guard let files else { return ([], false) }
+        let found = files.compactMap { $0 as? URL }.filter { copyNames.contains($0.lastPathComponent) }
+        return (found, isWhole)
+    }
+    #endif
+
     public static func write(
         _ config: Data,
         killSwitch: Bool = false,

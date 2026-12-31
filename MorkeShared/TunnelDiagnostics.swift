@@ -116,7 +116,7 @@ public nonisolated enum TunnelDiagnostics {
 
     public static func recordStartError(_ error: Error, at date: Date = Date(), container: URL? = nil) {
         #if os(tvOS)
-        writeErrorFile(startErrorName, error, at: date, container: container)
+        writeErrorFile(startErrorName, startErrorText(error, at: date), container: container)
         #endif
     }
 
@@ -137,7 +137,7 @@ public nonisolated enum TunnelDiagnostics {
         do {
             try start()
         } catch {
-            writeErrorFile(commandServerErrorName, error, at: date, container: container)
+            writeErrorFile(commandServerErrorName, listenerErrorText(error, at: date), container: container)
             return false
         }
         removeErrorFile(commandServerErrorName, container: container)
@@ -149,10 +149,10 @@ public nonisolated enum TunnelDiagnostics {
     }
 
     #if os(tvOS)
-    private static func writeErrorFile(_ name: String, _ error: Error, at date: Date, container: URL?) {
+    private static func writeErrorFile(_ name: String, _ text: String, container: URL?) {
         guard let container = container ?? defaultContainer() else { return }
         let url = AppGroup.preparedFileURL(name, in: container)
-        guard (try? Data(startErrorText(error, at: date).utf8).write(to: url, options: .atomic)) != nil
+        guard (try? Data(text.utf8).write(to: url, options: .atomic)) != nil
         else { return }
         excludeFromBackup(url)
     }
@@ -164,14 +164,30 @@ public nonisolated enum TunnelDiagnostics {
     #endif
 
     static func startErrorText(_ error: Error, at date: Date) -> String {
+        errorText(error, at: date, describing: FailedEngineStart.summary)
+    }
+
+    static func listenerErrorText(_ error: Error, at date: Date) -> String {
+        errorText(error, at: date) { error in
+            let error = error as NSError
+            return "domain \(error.domain) code \(error.code) description \(error.localizedDescription)"
+        }
+    }
+
+    private static func errorText(_ error: Error, at date: Date, describing describe: (Error) -> String) -> String {
         var lines = ["time \(date.timeIntervalSince1970) \(date.formatted(.iso8601))"]
-        appendErrorLines(error as NSError, depth: 0, to: &lines)
+        appendErrorLines(error as NSError, depth: 0, describing: describe, to: &lines)
         return lines.joined(separator: "\n") + "\n"
     }
 
-    private static func appendErrorLines(_ error: NSError, depth: Int, to lines: inout [String]) {
+    private static func appendErrorLines(
+        _ error: NSError,
+        depth: Int,
+        describing describe: (Error) -> String,
+        to lines: inout [String]
+    ) {
         let label = depth == 0 ? "error" : "underlying \(depth)"
-        lines.append("\(label) domain \(error.domain) code \(error.code) description \(error.localizedDescription)")
+        lines.append("\(label) \(describe(error))")
         guard depth < 8 else { return }
         var underlying: [NSError] = []
         if let single = error.userInfo[NSUnderlyingErrorKey] as? NSError {
@@ -181,7 +197,7 @@ public nonisolated enum TunnelDiagnostics {
             underlying.append(contentsOf: multiple)
         }
         for next in underlying {
-            appendErrorLines(next, depth: depth + 1, to: &lines)
+            appendErrorLines(next, depth: depth + 1, describing: describe, to: &lines)
         }
     }
 
